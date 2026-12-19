@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+gschemas.compiled
+target/
+
+# Local working notes, not published.
+docs/
+app.md
+tech.md
+HANDOFF*.md
+tests/spikes/
