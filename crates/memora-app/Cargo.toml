@@ -1,0 +1,24 @@
+[package]
+name = "memora-app"
+description = "Memora desktop application (GTK4 + libadwaita)"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "memora"
+path = "src/main.rs"
+
+[dependencies]
+memora-core = { path = "../memora-core" }
+# Ubuntu 24.04 ships GTK 4.14 / libadwaita 1.5: do not require newer APIs.
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+serde_json = "1"
+async-channel = "2"
+gio-unix = "0.22"
+
+[lints]
+workspace = true

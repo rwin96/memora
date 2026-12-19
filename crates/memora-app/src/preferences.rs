@@ -1,0 +1,366 @@
+//! Preferences.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gdk, glib};
+use memora_core::Theme;
+use memora_core::store::{MAX_CAPACITY, MIN_CAPACITY};
+
+use crate::app::{Memora, with};
+use crate::autostart;
+use crate::ui;
+
+const DEFAULT_SHORTCUT: &str = "<Super><Shift>v";
+
+/// Opens Preferences over `parent` (the popup or the library).
+pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
+    let settings = m.settings();
+    let dialog = adw::PreferencesDialog::builder()
+        .title("Preferences")
+        .build();
+    let page = adw::PreferencesPage::new();
+    dialog.add(&page);
+
+    // -- General
+    let general = adw::PreferencesGroup::builder().title("General").build();
+    let shortcut_row = adw::ActionRow::builder().title("Open Memora").build();
+    let change = gtk::Button::builder()
+        .label("Change…")
+        .valign(gtk::Align::Center)
+        .build();
+    shortcut_row.add_suffix(&change);
+    shortcut_row.set_activatable_widget(Some(&change));
+    match m.bridge().filter(|b| b.version() >= 2) {
+        Some(bridge) => {
+            shortcut_row.set_subtitle(&ui::shortcut_label(&bridge.capabilities().shortcut))
+        }
+        None => {
+            shortcut_row
+                .set_subtitle("Changing it needs the updated Memora bridge: log out and back in");
+            change.set_sensitive(false);
+        }
+    }
+    let (weak, d, row) = (Rc::downgrade(m), dialog.clone(), shortcut_row.clone());
+    change.connect_clicked(move |_| with(&weak, |m| record_shortcut(&m, &d, &row)));
+    general.add(&shortcut_row);
+
+    let autostart_row = adw::SwitchRow::builder()
+        .title("Start at login")
+        .active(autostart::is_enabled())
+        .build();
+    let d = dialog.clone();
+    autostart_row.connect_active_notify(move |row| {
+        if let Err(e) = autostart::set_enabled(row.is_active()) {
+            eprintln!("[memora] autostart: {e}");
+            d.add_toast(adw::Toast::new("Could not change the login setting"));
+            row.set_active(autostart::is_enabled());
+        }
+    });
+    general.add(&autostart_row);
+
+    let themes = [Theme::System, Theme::Light, Theme::Dark];
+    let theme_row = adw::ComboRow::builder()
+        .title("Appearance")
+        .model(&gtk::StringList::new(&["Follow System", "Light", "Dark"]))
+        .selected(
+            themes
+                .iter()
+                .position(|t| *t == settings.theme)
+                .unwrap_or(0) as u32,
+        )
+        .build();
+    let weak = Rc::downgrade(m);
+    theme_row.connect_selected_notify(move |row| {
+        let theme = themes
+            .get(row.selected() as usize)
+            .copied()
+            .unwrap_or_default();
+        with(&weak, |m| m.update_settings(|s| s.theme = theme));
+    });
+    general.add(&theme_row);
+    page.add(&general);
+
+    // -- History
+    let history = adw::PreferencesGroup::builder().title("History").build();
+    let capacity_row = adw::SpinRow::builder()
+        .title("Maximum items")
+        .subtitle("When full, the oldest unpinned items are removed. Pinned items are never removed automatically.")
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(MAX_CAPACITY),
+            f64::from(MIN_CAPACITY),
+            f64::from(MAX_CAPACITY),
+            100.0,
+            500.0,
+            0.0,
+        ))
+        .numeric(true)
+        .build();
+    let usage_row = adw::ActionRow::builder()
+        .title("Stored items")
+        .subtitle("…")
+        .build();
+    history.add(&capacity_row);
+    history.add(&usage_row);
+    let clear_row = adw::ActionRow::builder().title("Clear history").build();
+    let clear = gtk::Button::builder()
+        .label("Clear…")
+        .valign(gtk::Align::Center)
+        .build();
+    clear.add_css_class("destructive-action");
+    clear_row.add_suffix(&clear);
+    let (weak, d) = (Rc::downgrade(m), dialog.clone());
+    clear.connect_clicked(move |_| {
+        d.close();
+        with(&weak, |m| m.confirm_clear());
+    });
+    history.add(&clear_row);
+    page.add(&history);
+
+    // Load usage, then apply capacity changes (debounced: arrow keys step by 100).
+    let this = m.clone();
+    glib::spawn_future_local(async move {
+        let Some((counts, capacity)) = this.counts_and_capacity().await else {
+            return;
+        };
+        usage_row.set_subtitle(&format!(
+            "{} items · {} pinned",
+            counts.total, counts.pinned
+        ));
+        capacity_row.set_value(f64::from(capacity));
+        let pending: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        let weak = Rc::downgrade(&this);
+        capacity_row.connect_value_notify(move |row| {
+            if let Some(id) = pending.borrow_mut().take() {
+                id.remove();
+            }
+            let value = row.value() as u32;
+            let (weak, pending_inner) = (weak.clone(), pending.clone());
+            *pending.borrow_mut() = Some(glib::timeout_add_local_once(
+                std::time::Duration::from_millis(700),
+                move || {
+                    pending_inner.borrow_mut().take();
+                    with(&weak, |m| m.set_capacity(value));
+                },
+            ));
+        });
+    });
+
+    // -- Privacy
+    let privacy = adw::PreferencesGroup::builder()
+        .title("Privacy")
+        .description("Everything stays on this computer. Nothing is ever sent over the network.")
+        .build();
+    let pause_row = adw::SwitchRow::builder()
+        .title("Pause capture")
+        .active(!settings.capture_enabled)
+        .build();
+    let weak = Rc::downgrade(m);
+    pause_row.connect_active_notify(move |row| {
+        let paused = row.is_active();
+        with(&weak, |m| {
+            m.update_settings(|s| s.capture_enabled = !paused)
+        });
+    });
+    privacy.add(&pause_row);
+    let secrets_row = adw::SwitchRow::builder()
+        .title("Skip passwords and keys")
+        .subtitle(
+            "Best effort: recognizes password-manager copies and common key and token formats",
+        )
+        .active(settings.skip_secrets)
+        .build();
+    let weak = Rc::downgrade(m);
+    secrets_row.connect_active_notify(move |row| {
+        let skip = row.is_active();
+        with(&weak, |m| m.update_settings(|s| s.skip_secrets = skip));
+    });
+    privacy.add(&secrets_row);
+    page.add(&privacy);
+
+    // -- Excluded apps
+    let excluded = adw::PreferencesGroup::builder()
+        .title("Excluded Apps")
+        .description("Copies made in these apps are never saved.")
+        .build();
+    let add_row = adw::EntryRow::builder()
+        .title("Add app ID, e.g. org.keepassxc.KeePassXC")
+        .show_apply_button(true)
+        .build();
+    for app_id in &settings.excluded_apps {
+        excluded.add(&excluded_app_row(m, &excluded, app_id));
+    }
+    excluded.add(&add_row);
+    let (weak, group) = (Rc::downgrade(m), excluded.clone());
+    add_row.connect_apply(move |entry| {
+        let app_id = entry.text().trim().trim_end_matches(".desktop").to_string();
+        if app_id.is_empty() {
+            return;
+        }
+        with(&weak, |m| {
+            if m.settings().is_excluded(&app_id) {
+                return;
+            }
+            m.update_settings(|s| s.excluded_apps.push(app_id.clone()));
+            group.remove(entry);
+            group.add(&excluded_app_row(&m, &group, &app_id));
+            group.add(entry);
+        });
+        entry.set_text("");
+    });
+    page.add(&excluded);
+
+    dialog.present(Some(parent));
+}
+
+fn excluded_app_row(m: &Rc<Memora>, group: &adw::PreferencesGroup, app_id: &str) -> adw::ActionRow {
+    let name =
+        gio_unix::DesktopAppInfo::new(&format!("{app_id}.desktop")).map(|i| i.name().to_string());
+    let row = adw::ActionRow::builder()
+        .title(name.as_deref().unwrap_or(app_id))
+        .build();
+    if name.is_some() {
+        row.set_subtitle(app_id);
+    }
+    let remove = gtk::Button::builder()
+        .icon_name("user-trash-symbolic")
+        .valign(gtk::Align::Center)
+        .tooltip_text("Remove")
+        .build();
+    remove.add_css_class("flat");
+    row.add_suffix(&remove);
+    let (weak, group, r, id) = (
+        Rc::downgrade(m),
+        group.clone(),
+        row.clone(),
+        app_id.to_string(),
+    );
+    remove.connect_clicked(move |_| {
+        with(&weak, |m| {
+            m.update_settings(|s| s.excluded_apps.retain(|a| !a.eq_ignore_ascii_case(&id)))
+        });
+        group.remove(&r);
+    });
+    row
+}
+
+fn is_modifier(key: gdk::Key) -> bool {
+    use gdk::Key;
+    matches!(
+        key,
+        Key::Shift_L
+            | Key::Shift_R
+            | Key::Control_L
+            | Key::Control_R
+            | Key::Alt_L
+            | Key::Alt_R
+            | Key::Super_L
+            | Key::Super_R
+            | Key::Meta_L
+            | Key::Meta_R
+            | Key::Hyper_L
+            | Key::Hyper_R
+            | Key::ISO_Level3_Shift
+            | Key::Caps_Lock
+            | Key::Num_Lock
+    )
+}
+
+/// Records a new global shortcut. Our current binding is suspended while
+/// recording so pressing it reaches this dialog instead of the Shell.
+fn record_shortcut(m: &Rc<Memora>, parent: &adw::PreferencesDialog, row: &adw::ActionRow) {
+    let Some(bridge) = m.bridge().filter(|b| b.version() >= 2) else {
+        return;
+    };
+    bridge.suspend_shortcut(true);
+
+    let status = adw::StatusPage::builder()
+        .icon_name("preferences-desktop-keyboard-shortcuts-symbolic")
+        .title("Press the new shortcut")
+        .description("Esc cancels · Backspace restores Super+Shift+V")
+        .build();
+    status.add_css_class("compact");
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&status));
+    let dialog = adw::Dialog::builder()
+        .title("Shortcut")
+        .content_width(420)
+        .content_height(300)
+        .child(&toolbar)
+        .build();
+
+    let b = bridge.clone();
+    dialog.connect_closed(move |_| b.suspend_shortcut(false));
+
+    let apply = {
+        let (dialog, status, row, bridge, weak) = (
+            dialog.clone(),
+            status.clone(),
+            row.clone(),
+            bridge.clone(),
+            Rc::downgrade(m),
+        );
+        Rc::new(move |accel: String| {
+            let (dialog, status, row, b2, weak) = (
+                dialog.clone(),
+                status.clone(),
+                row.clone(),
+                bridge.clone(),
+                weak.clone(),
+            );
+            let label = ui::shortcut_label(std::slice::from_ref(&accel));
+            bridge.set_shortcut(
+                std::slice::from_ref(&accel),
+                false,
+                Box::new(move |res| match res {
+                    Ok((true, _)) => {
+                        row.set_subtitle(&label);
+                        // Also updates the popup's shortcut hint.
+                        b2.refresh_capabilities(move || with(&weak, |m| m.on_bridge_status()));
+                        dialog.close();
+                    }
+                    Ok((false, conflicts)) if conflicts.iter().any(|c| c == "invalid") => {
+                        status.set_description(Some("That shortcut can't be used. Try another."));
+                    }
+                    Ok((false, conflicts)) => status.set_description(Some(&format!(
+                        "Already used by GNOME ({}). Try another.",
+                        conflicts
+                            .iter()
+                            .map(|c| c.rsplit(':').next().unwrap_or(c))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))),
+                    Err(e) => status
+                        .set_description(Some(&format!("Could not change it: {}", e.message()))),
+                }),
+            );
+        })
+    };
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let d = dialog.clone();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        let mods = state & gtk::accelerator_get_default_mod_mask();
+        match key {
+            gdk::Key::Escape if mods.is_empty() => {
+                d.close();
+            }
+            gdk::Key::BackSpace if mods.is_empty() => apply(DEFAULT_SHORTCUT.to_string()),
+            k if is_modifier(k) => return glib::Propagation::Proceed,
+            k => {
+                let needs = gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::ALT_MASK
+                    | gdk::ModifierType::SUPER_MASK;
+                if !mods.intersects(needs) {
+                    return glib::Propagation::Stop; // a bare key would break typing everywhere
+                }
+                apply(gtk::accelerator_name(k.to_lower(), mods).to_string());
+            }
+        }
+        glib::Propagation::Stop
+    });
+    dialog.add_controller(keys);
+    dialog.present(Some(parent));
+}
