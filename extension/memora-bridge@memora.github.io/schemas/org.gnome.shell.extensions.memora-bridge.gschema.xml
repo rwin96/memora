@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.memora-bridge"
+          path="/org/gnome/shell/extensions/memora-bridge/">
+    <key name="toggle-popup" type="as">
+      <default><![CDATA[['<Super><Shift>v']]]></default>
+      <summary>Open the Memora quick popup</summary>
+    </key>
+  </schema>
+</schemalist>

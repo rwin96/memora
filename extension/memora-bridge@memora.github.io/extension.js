@@ -1,0 +1,498 @@
+// Memora Bridge — GNOME Shell side of Memora.
+//
+// Why this exists: on GNOME Wayland, Mutter exposes no data-control protocol,
+// so an ordinary background client cannot observe or read the clipboard. The
+// Shell can. This extension is intentionally small and has no UI or storage:
+//
+//   * observes CLIPBOARD ownership changes and reads text / images,
+//   * forwards them to exactly one subscriber (the Memora app) as *unicast*
+//     D-Bus signals; images are handed over through a private file in
+//     $XDG_RUNTIME_DIR/memora (0700 dir, 0600 file) instead of the bus,
+//   * writes text / images to the clipboard on request (the Shell then owns
+//     the data, so the app does not need focus or to stay alive),
+//   * registers the global shortcut and asks the app to toggle its popup,
+//   * centers and focuses the popup window (Wayland clients cannot position
+//     themselves and may be denied focus without an activation token).
+//
+// Clipboard contents are never logged.
+
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+export const APP_ID = 'io.github.memora.Memora';
+const APP_OBJECT_PATH = '/io/github/memora/Memora';
+const POPUP_TITLE = 'Memora';
+const BRIDGE_PATH = '/io/github/memora/Bridge';
+const BRIDGE_IFACE = 'io.github.memora.Bridge1';
+const BRIDGE_VERSION = 3;
+
+const MAX_TEXT_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+
+const TEXT_MIMES = ['text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain', 'STRING', 'TEXT'];
+const IMAGE_MIME_PREFERENCE = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/tiff'];
+// Set by KeePassXC, KDE apps and others for passwords. Presence alone means "do not read".
+const SENSITIVE_MIMES = ['x-kde-passwordManagerHint'];
+
+const BRIDGE_XML = `
+<node>
+  <interface name="${BRIDGE_IFACE}">
+    <method name="GetCapabilities">
+      <arg type="a{sv}" name="capabilities" direction="out"/>
+    </method>
+    <method name="Subscribe"/>
+    <method name="SetCaptureEnabled">
+      <arg type="b" name="enabled" direction="in"/>
+    </method>
+    <method name="SetExcludedApps">
+      <arg type="as" name="app_ids" direction="in"/>
+    </method>
+    <method name="SetShortcut">
+      <arg type="as" name="accelerators" direction="in"/>
+      <arg type="b" name="force" direction="in"/>
+      <arg type="b" name="applied" direction="out"/>
+      <arg type="as" name="conflicts" direction="out"/>
+    </method>
+    <method name="SuspendShortcut">
+      <arg type="b" name="suspended" direction="in"/>
+    </method>
+    <method name="SetClipboardText">
+      <arg type="s" name="text" direction="in"/>
+    </method>
+    <method name="SetClipboardImage">
+      <arg type="s" name="path" direction="in"/>
+      <arg type="s" name="mime_type" direction="in"/>
+    </method>
+    <signal name="ClipboardChanged">
+      <arg type="a{sv}" name="event"/>
+    </signal>
+    <signal name="Ready"/>
+    <!-- v3: another window took focus from the popup (unicast to the subscriber).
+         Not emitted while a Shell modal (layout switcher, menus, overview) is up. -->
+    <signal name="PopupFocusLost"/>
+  </interface>
+</node>`;
+
+// Keybinding schemas scanned for conflicts with our shortcut.
+const KEYBINDING_SCHEMAS = [
+    'org.gnome.desktop.wm.keybindings',
+    'org.gnome.shell.keybindings',
+    'org.gnome.mutter.keybindings',
+    'org.gnome.mutter.wayland.keybindings',
+    'org.gnome.settings-daemon.plugins.media-keys',
+];
+
+export function normalizeAccelerator(accel) {
+    const mods = new Set();
+    let rest = accel.trim();
+    const re = /^<([^>]+)>/;
+    let m;
+    while ((m = re.exec(rest)) !== null) {
+        let mod = m[1].toLowerCase();
+        if (mod === 'ctrl' || mod === 'primary' || mod === 'control')
+            mod = 'control';
+        if (mod === 'mod4')
+            mod = 'super';
+        if (mod === 'mod1')
+            mod = 'alt';
+        mods.add(mod);
+        rest = rest.slice(m[0].length);
+    }
+    return [...[...mods].sort(), rest.toLowerCase()].join('+');
+}
+
+function normalizeAppId(id) {
+    return id.replace(/\.desktop$/, '').toLowerCase();
+}
+
+export default class MemoraBridgeExtension extends Extension {
+    enable() {
+        this._settings = this.getSettings();
+        this._clipboard = St.Clipboard.get_default();
+        this._selection = global.display.get_selection();
+        this._subscriber = null;
+        this._subscriberWatch = 0;
+        this._captureEnabled = true;
+        this._excluded = new Set();
+        this._suspendTimeout = 0;
+        this._settingClipboard = false;
+        this._seq = 0;
+        this._runtimeDir = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'memora']);
+        this._dataDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'memora']);
+
+        this._dbus = Gio.DBusExportedObject.wrapJSObject(BRIDGE_XML, this);
+        this._dbus.export(Gio.DBus.session, BRIDGE_PATH);
+
+        this._ownerChangedId = this._selection.connect('owner-changed',
+            (_sel, type, _source) => this._onOwnerChanged(type));
+        this._windowCreatedId = global.display.connect('window-created',
+            (_d, win) => this._onWindowCreated(win));
+        this._popup = null;
+        this._focusId = global.display.connect('notify::focus-window',
+            () => this._onFocusChanged());
+
+        this._shortcutRegistered = this._registerShortcut();
+        this._settingsChangedId = this._settings.connect('changed::toggle-popup', () => {
+            Main.wm.removeKeybinding('toggle-popup');
+            this._shortcutRegistered = this._registerShortcut();
+        });
+
+        // Tell an already-running app (e.g. after unlock re-enables us) to re-subscribe.
+        this._dbus.emit_signal('Ready', null);
+    }
+
+    disable() {
+        if (this._suspendTimeout)
+            GLib.source_remove(this._suspendTimeout);
+        this._suspendTimeout = 0;
+        Main.wm.removeKeybinding('toggle-popup');
+        this._settings.disconnect(this._settingsChangedId);
+        this._selection.disconnect(this._ownerChangedId);
+        global.display.disconnect(this._windowCreatedId);
+        global.display.disconnect(this._focusId);
+        this._popup = null;
+        if (this._subscriberWatch)
+            Gio.bus_unwatch_name(this._subscriberWatch);
+        this._dbus.unexport();
+        this._dbus = null;
+        this._settings = null;
+        this._clipboard = null;
+        this._selection = null;
+        this._subscriber = null;
+        this._subscriberWatch = 0;
+    }
+
+    // ---- shortcut -------------------------------------------------------
+
+    _registerShortcut() {
+        const action = Main.wm.addKeybinding('toggle-popup', this._settings,
+            Meta.KeyBindingFlags.NONE,
+            // Deliberately NOT ActionMode.ALL: never reachable from the lock screen.
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+            () => this._onShortcut());
+        return action !== Meta.KeyBindingAction.NONE;
+    }
+
+    _shortcutConflicts(accels = this._settings.get_strv('toggle-popup')) {
+        const ours = new Set(accels.map(normalizeAccelerator));
+        const conflicts = [];
+        const source = Gio.SettingsSchemaSource.get_default();
+        for (const id of KEYBINDING_SCHEMAS) {
+            const schema = source.lookup(id, true);
+            if (!schema)
+                continue;
+            const settings = new Gio.Settings({settings_schema: schema});
+            for (const key of schema.list_keys()) {
+                const type = schema.get_key(key).get_value_type().dup_string();
+                let accels = [];
+                if (type === 'as')
+                    accels = settings.get_strv(key);
+                else if (type === 's' && id.endsWith('media-keys'))
+                    accels = [settings.get_string(key)];
+                if (accels.some(a => a && ours.has(normalizeAccelerator(a))))
+                    conflicts.push(`${id}:${key}`);
+            }
+        }
+        return conflicts;
+    }
+
+    _onShortcut() {
+        // Focusing the popup while the overview animates out loses the race:
+        // the overview restores focus to the previous window when it is done.
+        if (Main.overview.visible) {
+            const id = Main.overview.connect('hidden', () => {
+                Main.overview.disconnect(id);
+                this._requestPopup();
+            });
+            Main.overview.hide();
+            return;
+        }
+        this._requestPopup();
+    }
+
+    _requestPopup() {
+        Gio.DBus.session.call(APP_ID, APP_OBJECT_PATH, 'org.freedesktop.Application',
+            'ActivateAction',
+            new GLib.Variant('(sava{sv})', ['toggle-popup', [], {}]),
+            null, Gio.DBusCallFlags.NONE, 2000, null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch (e) {
+                    Main.notify('Memora is not running',
+                        'Start Memora to use the clipboard history shortcut.');
+                    console.warn(`Memora Bridge: could not reach app: ${e.message}`);
+                }
+            });
+    }
+
+    // ---- popup placement -------------------------------------------------
+
+    _isPopup(win) {
+        return win.get_wm_class() === APP_ID && win.get_title() === POPUP_TITLE;
+    }
+
+    _onWindowCreated(win) {
+        // On Wayland, app_id and title are not known yet at creation time;
+        // they are by the time the window is first shown.
+        const id = win.connect('shown', () => {
+            win.disconnect(id);
+            if (win.get_window_type() !== Meta.WindowType.NORMAL || !this._isPopup(win))
+                return;
+            this._centerWindow(win);
+            win.make_above();
+            this._popup = win;
+            win.connect('unmanaged', () => {
+                if (this._popup === win)
+                    this._popup = null;
+            });
+            // The popup is only ever mapped on explicit user request, so it is
+            // always activated (bypasses focus-stealing prevention).
+            Main.activateWindow(win);
+        });
+    }
+
+    _onFocusChanged() {
+        if (!this._popup || !this._subscriber || !this._dbus)
+            return;
+        // The keyboard layout switcher, Shell menus and the overview grab the
+        // keyboard modally but don't move window focus; never treat them as
+        // the user leaving the popup.
+        if (Main.modalCount > 0)
+            return;
+        const focus = global.display.focus_window;
+        if (focus === this._popup || focus?.get_wm_class() === APP_ID)
+            return;
+        Gio.DBus.session.emit_signal(this._subscriber, BRIDGE_PATH, BRIDGE_IFACE,
+            'PopupFocusLost', null);
+    }
+
+    _centerWindow(win) {
+        const monitor = global.display.get_current_monitor();
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor);
+        const frame = win.get_frame_rect();
+        if (frame.width <= 0 || frame.height <= 0)
+            return;
+        const x = area.x + Math.round((area.width - frame.width) / 2);
+        const y = area.y + Math.round((area.height - frame.height) / 2);
+        win.move_frame(false, x, y);
+    }
+
+    // ---- D-Bus methods ---------------------------------------------------
+
+    GetCapabilities() {
+        return {
+            bridge_version: new GLib.Variant('u', BRIDGE_VERSION),
+            read_text: new GLib.Variant('b', true),
+            read_image: new GLib.Variant('b', true),
+            write_text: new GLib.Variant('b', true),
+            write_image: new GLib.Variant('b', true),
+            capture_enabled: new GLib.Variant('b', this._captureEnabled),
+            shortcut: new GLib.Variant('as', this._settings.get_strv('toggle-popup')),
+            shortcut_registered: new GLib.Variant('b', this._shortcutRegistered),
+            shortcut_conflicts: new GLib.Variant('as', this._shortcutConflicts()),
+            popup_placement: new GLib.Variant('b', true),
+        };
+    }
+
+    SubscribeAsync(_params, invocation) {
+        const sender = invocation.get_sender();
+        if (this._subscriberWatch)
+            Gio.bus_unwatch_name(this._subscriberWatch);
+        this._subscriber = sender;
+        this._subscriberWatch = Gio.bus_watch_name_on_connection(Gio.DBus.session,
+            sender, Gio.BusNameWatcherFlags.NONE, null, () => {
+                if (this._subscriber === sender) {
+                    if (this._suspendTimeout)
+                        this.SuspendShortcut(false);
+                    this._subscriber = null;
+                    Gio.bus_unwatch_name(this._subscriberWatch);
+                    this._subscriberWatch = 0;
+                }
+            });
+        invocation.return_value(null);
+    }
+
+    SetExcludedApps(appIds) {
+        this._excluded = new Set(appIds.map(normalizeAppId).filter(id => id));
+    }
+
+    SetShortcut(accels, force) {
+        accels = accels.map(a => a.trim()).filter(a => a);
+        if (accels.length === 0)
+            return [false, ['invalid']];
+        const conflicts = this._shortcutConflicts(accels);
+        if (conflicts.length > 0 && !force)
+            return [false, conflicts];
+        const previous = this._settings.get_strv('toggle-popup');
+        // The 'changed' handler re-registers the binding synchronously.
+        this._settings.set_strv('toggle-popup', accels);
+        if (!this._shortcutRegistered) {
+            this._settings.set_strv('toggle-popup', previous);
+            return [false, ['invalid']];
+        }
+        return [true, conflicts];
+    }
+
+    // While the app records a new shortcut, our own binding must not fire.
+    // Restored automatically after 30 s or when the subscriber goes away.
+    SuspendShortcut(suspended) {
+        if (this._suspendTimeout) {
+            GLib.source_remove(this._suspendTimeout);
+            this._suspendTimeout = 0;
+        }
+        Main.wm.removeKeybinding('toggle-popup');
+        if (suspended) {
+            this._shortcutRegistered = false;
+            this._suspendTimeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
+                this._suspendTimeout = 0;
+                this.SuspendShortcut(false);
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            this._shortcutRegistered = this._registerShortcut();
+        }
+    }
+
+    SetCaptureEnabled(enabled) {
+        this._captureEnabled = enabled;
+    }
+
+    SetClipboardText(text) {
+        this._setClipboard(() => this._clipboard.set_text(St.ClipboardType.CLIPBOARD, text));
+    }
+
+    SetClipboardImageAsync([path, mime], invocation) {
+        const allowed = [this._dataDir, this._runtimeDir].some(d => path.startsWith(`${d}/`));
+        if (!allowed || path.includes('/../') || !mime.startsWith('image/')) {
+            invocation.return_dbus_error(`${BRIDGE_IFACE}.Error.InvalidArgs`,
+                'Image must be an image/* file inside the Memora data directory');
+            return;
+        }
+        const file = Gio.File.new_for_path(path);
+        file.load_bytes_async(null, (f, res) => {
+            try {
+                const [bytes] = f.load_bytes_finish(res);
+                if (bytes.get_size() > MAX_IMAGE_BYTES)
+                    throw new Error('Image is too large');
+                this._setClipboard(() =>
+                    this._clipboard.set_content(St.ClipboardType.CLIPBOARD, mime, bytes));
+                invocation.return_value(null);
+            } catch (e) {
+                invocation.return_dbus_error(`${BRIDGE_IFACE}.Error.Failed`, e.message);
+            }
+        });
+    }
+
+    _setClipboard(fn) {
+        // owner-changed is emitted synchronously from within set_*; the flag
+        // keeps our own write from being reported as a new capture.
+        this._settingClipboard = true;
+        try {
+            fn();
+        } finally {
+            this._settingClipboard = false;
+        }
+    }
+
+    // ---- capture -----------------------------------------------------------
+
+    _emit(event) {
+        if (!this._subscriber || !this._dbus)
+            return;
+        const dict = {};
+        for (const [k, [sig, v]] of Object.entries(event))
+            dict[k] = new GLib.Variant(sig, v);
+        Gio.DBus.session.emit_signal(this._subscriber, BRIDGE_PATH, BRIDGE_IFACE,
+            'ClipboardChanged', new GLib.Variant('(a{sv})', [dict]));
+    }
+
+    _sourceApp() {
+        // Best effort: the focused window is almost always the one that copied.
+        const win = global.display.focus_window;
+        if (!win)
+            return '';
+        const app = Shell.WindowTracker.get_default().get_window_app(win);
+        if (app && !app.is_window_backed())
+            return app.get_id().replace(/\.desktop$/, '');
+        return win.get_sandboxed_app_id() || win.get_gtk_application_id() || win.get_wm_class() || '';
+    }
+
+    _onOwnerChanged(type) {
+        if (type !== Meta.SelectionType.SELECTION_CLIPBOARD)
+            return;
+        if (this._settingClipboard)
+            return;
+        if (!this._subscriber || !this._captureEnabled)
+            return; // Do not even read the clipboard when nobody listens or capture is paused.
+
+        const seq = ++this._seq;
+        const sourceApp = this._sourceApp();
+        const base = {
+            seq: ['u', seq],
+            source_app: ['s', sourceApp],
+            timestamp_us: ['x', GLib.get_real_time()],
+        };
+        if (this._excluded.has(normalizeAppId(sourceApp))) {
+            this._emit({...base, kind: ['s', 'excluded']});
+            return; // Excluded apps: the content is never read.
+        }
+        const mimes = this._clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD);
+        if (mimes.length === 0)
+            return; // Clipboard cleared; nothing to capture.
+        if (mimes.some(m => SENSITIVE_MIMES.includes(m))) {
+            this._emit({...base, kind: ['s', 'sensitive']});
+            return;
+        }
+
+        const hasText = mimes.some(m => TEXT_MIMES.includes(m));
+        const imageMime = IMAGE_MIME_PREFERENCE.find(m => mimes.includes(m)) ??
+            mimes.find(m => m.startsWith('image/'));
+
+        if (hasText) {
+            this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
+                if (seq !== this._seq || !text)
+                    return;
+                const bytes = new TextEncoder().encode(text).length;
+                if (bytes > MAX_TEXT_BYTES)
+                    this._emit({...base, kind: ['s', 'too_large'], size: ['t', bytes]});
+                else
+                    this._emit({...base, kind: ['s', 'text'], text: ['s', text]});
+            });
+        } else if (imageMime) {
+            this._clipboard.get_content(St.ClipboardType.CLIPBOARD, imageMime, (_c, bytes) => {
+                if (seq !== this._seq || !bytes || bytes.get_size() === 0)
+                    return;
+                if (bytes.get_size() > MAX_IMAGE_BYTES) {
+                    this._emit({...base, kind: ['s', 'too_large'], size: ['t', bytes.get_size()]});
+                    return;
+                }
+                this._handOverImage(bytes, imageMime, base);
+            });
+        }
+        // Other formats (file lists without a text form, rich-only data) are out of scope.
+    }
+
+    _handOverImage(bytes, mime, base) {
+        GLib.mkdir_with_parents(this._runtimeDir, 0o700);
+        const name = `capture-${base.seq[1]}-${GLib.uuid_string_random()}`;
+        const file = Gio.File.new_for_path(GLib.build_filenamev([this._runtimeDir, name]));
+        file.replace_contents_bytes_async(bytes, null, false,
+            Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null,
+            (f, res) => {
+                try {
+                    f.replace_contents_finish(res);
+                    this._emit({...base, kind: ['s', 'image'], path: ['s', f.get_path()],
+                        mime_type: ['s', mime], size: ['t', bytes.get_size()]});
+                } catch (e) {
+                    console.warn(`Memora Bridge: image hand-over failed: ${e.message}`);
+                }
+            });
+    }
+}
