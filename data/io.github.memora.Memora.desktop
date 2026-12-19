@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Memora
+GenericName=Clipboard History
+Comment=Your clipboard, remembered
+Exec=memora
+Icon=io.github.memora.Memora
+Terminal=false
+Categories=Utility;GTK;
+Keywords=clipboard;history;copy;paste;
+StartupNotify=false
