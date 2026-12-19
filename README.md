@@ -1,0 +1,210 @@
+<p align="center">
+  <img src="data/icons/hicolor/scalable/apps/io.github.memora.Memora.svg" width="96" alt="Memora icon">
+</p>
+
+<h1 align="center">Memora</h1>
+
+<p align="center"><em>Your clipboard, remembered.</em><br>
+A Raycast-style clipboard history for Linux (GNOME), that stays on your computer.</p>
+
+<p align="center">
+  <img src="assets/screenshots/popup-dark.png" width="760" alt="The Memora popup: a search field, the clipboard history on the left and a preview of the selected item on the right">
+</p>
+
+If you've used the Clipboard History in [Raycast](https://www.raycast.com) on macOS, Memora will feel familiar: one shortcut opens a search-first launcher with your history on the left and a live preview on the right. Memora brings that to the Linux desktop, built natively with GTK 4 and libadwaita for GNOME. (Memora is an independent project, not affiliated with Raycast.)
+
+Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copied, an hour or a month ago, is back on the clipboard, ready for Ctrl+V.
+
+- **Finds things fast.** Search matches any part of a word, in English and Persian, across up to 5,000 items.
+- **Shows what you copied as it is.** Code gets line numbers and colours, colours get a swatch with HEX/RGB/HSL, links and paths are labelled, images open full size, Persian reads right to left.
+- **Lets you fix it before you paste.** Press → and edit the item right in the preview. Enter saves and copies it.
+- **Keeps what matters.** Pin items so they're never removed. Delete with undo.
+- **Private by design.** No account, no sync, no network access, no telemetry. History lives in one private folder on your disk. Passwords and tokens that look like secrets are skipped, and you can exclude apps such as password managers.
+- **Never pastes for you.** Memora puts the item on the clipboard and closes; you press Ctrl+V where you want it.
+
+## Where it runs
+
+| Environment | Status |
+|---|---|
+| **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. Install the `.deb` below |
+| Other distributions with **GNOME 50 on Wayland** (Fedora, Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
+| GNOME 49 or older | ❌ The bridge extension is only marked for GNOME 50 |
+| GNOME on X11, KDE Plasma, Sway, Hyprland, Cinnamon, XFCE… | ❌ Not supported |
+
+Why only GNOME? On Wayland, an ordinary app can't read the clipboard in the background or register a global shortcut. Memora therefore ships a small GNOME Shell extension, **Memora Bridge**, which watches the clipboard, owns the shortcut and passes everything to the app over D-Bus on your machine. Other desktops would need their own bridge.
+
+## Install on Ubuntu 26.04
+
+1. Download `memora_0.1.0_amd64.deb` from the [latest release](https://github.com/rwin96/memora/releases/latest).
+2. Install it:
+   ```sh
+   sudo apt install ./memora_0.1.0_amd64.deb
+   ```
+3. **Log out and log back in.** GNOME only discovers new extensions at login.
+4. Turn on the bridge:
+   ```sh
+   gnome-extensions enable memora-bridge@memora.github.io
+   ```
+   (Or open the **Extensions** app and switch on **Memora Bridge**.)
+5. Open **Memora** from the app grid. Copy something, then press **Super+Shift+V**.
+
+To start Memora at login, turn on **Start at login** in Preferences (Ctrl+, in Memora). It then starts in the background without opening a window.
+
+Optionally, check the download against the `.sha256` file from the release:
+```sh
+sha256sum -c memora_0.1.0_amd64.deb.sha256
+```
+
+### Update
+Install the new `.deb` the same way. If the release notes say the bridge changed, log out and back in afterwards.
+
+### Uninstall
+```sh
+gnome-extensions disable memora-bridge@memora.github.io
+sudo apt remove memora
+```
+Your history is kept in case you reinstall. To delete it too:
+```sh
+rm -rf ~/.local/share/memora ~/.config/autostart/io.github.memora.Memora.desktop
+```
+
+## Build from source (any distribution with GNOME 50)
+
+You need Rust 1.85 or newer and the GTK 4 (≥ 4.14) and libadwaita (≥ 1.5) development files.
+
+**1. Install the build tools.** Pick your distribution:
+
+```sh
+# Ubuntu / Debian
+sudo apt install build-essential pkgconf libgtk-4-dev libadwaita-1-dev git curl
+
+# Fedora
+sudo dnf install gcc pkgconf-pkg-config gtk4-devel libadwaita-devel git
+
+# Arch Linux
+sudo pacman -S --needed base-devel gtk4 libadwaita git
+
+# openSUSE Tumbleweed
+sudo zypper install gcc pkgconf gtk4-devel libadwaita-devel git
+```
+
+Then install Rust if you don't have it (from [rustup.rs](https://rustup.rs)):
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+```
+
+**2. Build and install for your user.** This runs Memora from the folder you cloned, so keep the folder:
+```sh
+git clone https://github.com/rwin96/memora.git
+cd memora
+scripts/install-dev-extension.sh   # installs and enables Memora Bridge
+scripts/install-dev-app.sh         # builds Memora, adds it to the app grid and to login
+```
+
+**3. Log out and back in**, then open Memora and press **Super+Shift+V**.
+
+To check that the bridge and the app see each other:
+```sh
+scripts/check-session.sh
+```
+
+To remove a source install:
+```sh
+scripts/install-dev-app.sh --uninstall
+gnome-extensions uninstall memora-bridge@memora.github.io
+```
+
+### Build the Ubuntu package yourself
+```sh
+scripts/build-deb.sh   # writes target/release/deb/memora_<version>_<arch>.deb
+```
+Build on the oldest Ubuntu you want to support: the package requires the library versions found on the build machine.
+
+## Using Memora
+
+Memora has two windows:
+- **The popup** (Super+Shift+V) for quick picks. It closes as soon as you copy.
+- **The history library** for browsing and tidying up. It stays open when you copy. Open it by launching Memora from the app grid, or with Ctrl+H in the popup.
+
+<p align="center">
+  <img src="assets/screenshots/inline-editing.png" width="49%" alt="Editing a code snippet in the preview pane">
+  <img src="assets/screenshots/preview-persian.png" width="49%" alt="A Persian note shown right to left">
+</p>
+<p align="center">
+  <img src="assets/screenshots/preview-color.png" width="49%" alt="A copied colour with HEX, RGB and HSL values">
+  <img src="assets/screenshots/popup-light.png" width="49%" alt="The popup in the light theme">
+</p>
+
+### Popup keys
+
+| Key | What it does |
+|---|---|
+| Super+Shift+V | Open or close Memora (change it in Preferences) |
+| Type anything | Search, in English or Persian, any part of a word |
+| ↑ ↓, Page Up/Down | Move through the list |
+| Enter | Copy the item and close. Then press Ctrl+V yourself |
+| Esc | Close without changing the clipboard |
+| → or Ctrl+E | Edit the selected text in the preview. → starts editing once the cursor is at the end of your search text |
+| Tab / Shift+Tab, Alt+1…4 | Switch between All, Text, Images and Pinned |
+| Ctrl+P | Pin or unpin |
+| Shift+Delete | Delete. Plain Delete also works when the cursor is at the end of the search text |
+| Ctrl+Z | Undo the last delete |
+| Ctrl+Space | Show an image full size |
+| Ctrl+K, Menu key, right-click | More actions for the item |
+| Ctrl+H | Open the history library |
+| Ctrl+, | Preferences |
+
+### While editing
+
+| Key | What it does |
+|---|---|
+| Enter | Save, copy and close |
+| Shift+Enter | New line |
+| Ctrl+S | Save and go back to search |
+| Esc | Go back to search without saving |
+
+The library uses the same keys. There, Enter copies without closing the window, and Ctrl+W closes it.
+
+<p align="center">
+  <img src="assets/screenshots/library-dark.png" width="760" alt="The history library window with the list of items and the details pane">
+</p>
+
+## Privacy
+
+- History is stored only in `~/.local/share/memora/`: the folder is readable by you alone, and deleted items are wiped from the database file.
+- Memora never connects to the network. There are no accounts, no sync and no telemetry.
+- Text that looks like a password, API key or token is not saved. You can also exclude whole apps, and pause history from the menu.
+- The bridge extension only talks to the Memora app on your own D-Bus session.
+
+## Troubleshooting
+
+**"Memora can't see the clipboard."** The bridge isn't running. Check `gnome-extensions info memora-bridge@memora.github.io`: it should say *State: ACTIVE*. If it says it doesn't exist, log out and back in. If extensions are switched off globally, turn them on in the Extensions app.
+
+**Super+Shift+V does nothing.** Another app may own that shortcut. Pick a different one in Memora's Preferences: it shows which apps are using a shortcut before you take it over.
+
+**The icon looks like a generic one.** Log out and back in once after installing; GNOME caches app icons.
+
+## For developers
+
+```
+extension/memora-bridge@memora.github.io/  GNOME Shell bridge (clipboard read/write, shortcut, popup placement)
+crates/memora-core/                        Storage, search, retention and privacy rules (plain Rust, no GTK)
+crates/memora-app/                         The app (GTK 4 + libadwaita), binary `memora`
+data/                                      Desktop entry and icons
+scripts/                                   Install, packaging and session-check scripts
+tests/testbed/                             End-to-end tests and screenshots in a headless GNOME Shell
+assets/screenshots/                        Screenshots used in this README
+```
+
+```sh
+cargo test                                                       # unit tests
+cargo clippy --all-targets                                       # lints
+cargo test --release -p memora-core -- --ignored --nocapture     # 5,000-item performance check
+tests/testbed/run-e2e.sh                                         # end-to-end, in a private headless GNOME Shell
+```
+The end-to-end run needs GNOME Shell 50 and `python3-gi`. It drives a separate headless GNOME Shell with real key presses, so it never touches your own session, settings or clipboard.
+
+## Licence
+
+Memora is free software under the [GNU General Public License v3.0 or later](LICENSE).
