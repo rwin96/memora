@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# End-to-end test of the X11 backend in a headless X server running i3.
+# Isolated: its own X display, D-Bus session and data/config folders, so it
+# never touches the real session or history.
+# Needs: Xvfb, i3, xclip, xdotool, xprop, mousepad, ImageMagick (import).
+#   tests/x11/e2e.sh [build-dir]     (default: target/release/memora)
+# Screenshots go to $MEMORA_SHOTS (default: the temp folder).
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+BIN=${1:-$ROOT/target/release/memora}
+W=$(mktemp -d "${TMPDIR:-/tmp}/memora-x11.XXXXXX")
+SHOTS=${MEMORA_SHOTS:-$W}
+mkdir -p "$SHOTS"
+DISP=:${MEMORA_X11_DISPLAY:-77}
+
+if [[ -z "${MEMORA_X11_INNER:-}" ]]; then
+  Xvfb "$DISP" -screen 0 1920x1080x24 -nolisten tcp >"$W/xvfb.log" 2>&1 &
+  XVFB=$!
+  trap 'kill $XVFB 2>/dev/null' EXIT
+  for _ in $(seq 50); do [[ -e /tmp/.X11-unix/X${DISP#:} ]] && break; sleep 0.1; done
+  env -i HOME="$HOME" PATH="$PATH" USER="$USER" LANG=en_US.UTF-8 \
+    DISPLAY="$DISP" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=i3 \
+    XDG_DATA_HOME="$W/data" XDG_CONFIG_HOME="$W/config" XDG_CACHE_HOME="$W/cache" \
+    XDG_RUNTIME_DIR="$W/run" MEMORA_X11_INNER=1 MEMORA_WORK="$W" MEMORA_SHOTS="$SHOTS" \
+    GSETTINGS_BACKEND=memory GDK_BACKEND=x11 NO_AT_BRIDGE=1 ${GSK_RENDERER:+GSK_RENDERER=$GSK_RENDERER} \
+    dbus-run-session -- "$0" "$BIN"
+  exit $?
+fi
+
+# ---- inside the isolated session ----------------------------------------
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/i3" && chmod 700 "$XDG_RUNTIME_DIR"
+STATE="$MEMORA_WORK/state.json"
+PASS=0 FAIL=0
+ok()   { PASS=$((PASS+1)); echo "  ok   $*"; }
+bad()  { FAIL=$((FAIL+1)); echo "  FAIL $*"; }
+check() { local name=$1; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
+jq_()  { python3 -c "import json,sys; s=json.load(open('$STATE')); print($1)"; }
+wait_for() { for _ in $(seq 40); do eval "$1" && return 0; sleep 0.15; done; return 1; }
+popup() { xdotool search --onlyvisible --name '^Memora$' 2>/dev/null | head -1; }
+clip()  { xclip -selection clipboard -o 2>/dev/null; }
+entries() { jq_ "len(s['entries'])" 2>/dev/null || echo 0; }
+
+# i3 with the same rule scripts/install-i3.sh writes.
+cat >"$XDG_CONFIG_HOME/i3/config" <<'EOF'
+font pango:monospace 9
+for_window [class="(?i)memora" title="^Memora$"] floating enable, border none, move position center
+EOF
+i3 -c "$XDG_CONFIG_HOME/i3/config" >"$MEMORA_WORK/i3.log" 2>&1 &
+sleep 1
+
+MEMORA_TEST_STATE="$STATE" "$BIN" --background >"$MEMORA_WORK/memora.log" 2>&1 &
+wait_for '[[ -f $STATE ]]' || { echo "Memora did not start"; cat "$MEMORA_WORK/memora.log"; exit 1; }
+check "backend available" [ "$(jq_ "s['bridge_available']")" = True ]
+check "no warning banner" [ "$(jq_ "s['notice']")" = None ]
+
+echo "-- capture"
+mousepad >/dev/null 2>&1 &
+wait_for 'xdotool search --onlyvisible --class mousepad >/dev/null'
+sleep 0.5
+printf 'hello from mousepad' | xclip -selection clipboard
+wait_for '[[ $(entries) -ge 1 ]]'
+check "text captured" [ "$(jq_ "s['entries'][0]['text']")" = "hello from mousepad" ]
+SRC=$(jq_ "s['entries'][0]['source_app']")
+check "source app is mousepad's desktop id ($SRC)" grep -qi mousepad <<<"$SRC"
+
+printf 'سلام دنیا، این یک آزمایش است' | xclip -selection clipboard
+wait_for '[[ $(entries) -ge 2 ]]'
+check "Persian text captured" [ "$(jq_ "s['entries'][0]['text']")" = "سلام دنیا، این یک آزمایش است" ]
+
+N=$(entries)
+printf 'hunter2' | xclip -selection clipboard -t x-kde-passwordManagerHint
+sleep 1
+check "password-hinted copy skipped" [ "$(entries)" = "$N" ]
+
+printf 'ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' | xclip -selection clipboard
+sleep 1
+check "token-looking text skipped" [ "$(entries)" = "$N" ]
+
+magick -size 64x48 xc:'#A496FF' "$MEMORA_WORK/img.png"
+xclip -selection clipboard -t image/png -i "$MEMORA_WORK/img.png"
+wait_for '[[ $(entries) -gt $N ]]'
+check "image captured" [ "$(jq_ "s['entries'][0]['kind']")" = image ]
+check "image size read (64 px)" [ "$(jq_ "s['entries'][0]['width']")" = 64 ]
+
+printf '#FF8FBF' | xclip -selection clipboard; sleep 0.6
+printf 'fn main() {\n    println!("hi");\n}\n' | xclip -selection clipboard; sleep 0.6
+printf 'https://github.com/rwin96/memora' | xclip -selection clipboard; sleep 0.8
+
+echo "-- popup"
+"$BIN" --toggle
+wait_for '[[ -n $(popup) ]]'
+P=$(popup)
+check "popup shown by --toggle" [ -n "$P" ]
+check "popup WM_CLASS matches the i3 rule" grep -qi memora <<<"$(xprop -id "$P" WM_CLASS)"
+check "popup is focused" [ "$(xdotool getactivewindow 2>/dev/null)" = "$P" ]
+check "popup floats in i3" grep -q '"floating":"user_on"' <<<"$(i3-msg -t get_tree)"
+eval "$(xdotool getwindowgeometry --shell "$P")"
+CX=$((X + WIDTH / 2)) CY=$((Y + HEIGHT / 2))
+check "popup centred ($CX,$CY)" [ $((CX > 900 && CX < 1020 && CY > 480 && CY < 600)) = 1 ]
+sleep 0.6
+import -window root "$MEMORA_SHOTS/x11-01-popup.png"
+
+xdotool type --delay 40 'hello'
+sleep 0.6
+import -window root "$MEMORA_SHOTS/x11-02-search.png"
+xdotool key Return
+wait_for '[[ -z $(popup) ]]'
+check "Enter closes the popup" [ -z "$(popup)" ]
+wait_for '[[ "$(clip)" = "hello from mousepad" ]]'
+check "Enter copied the found item" [ "$(clip)" = "hello from mousepad" ]
+sleep 0.5
+check "own copy-back not re-captured as new" [ "$(jq_ "sum(1 for e in s['entries'] if e['text']=='hello from mousepad')")" = 1 ]
+check "copied item moved to the top" [ "$(jq_ "s['entries'][0]['text']")" = "hello from mousepad" ]
+
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+xdotool key alt+3; sleep 0.6
+import -window root "$MEMORA_SHOTS/x11-03-images.png"
+xdotool key Return
+wait_for '[[ -z $(popup) ]]'
+sleep 0.3
+check "image copied back as PNG" grep -qx image/png <<<"$(xclip -selection clipboard -t TARGETS -o)"
+xclip -selection clipboard -t image/png -o >"$MEMORA_WORK/back.png" 2>/dev/null
+check "copied-back image is the same picture" [ "$(magick identify -format %wx%h "$MEMORA_WORK/back.png" 2>/dev/null)" = 64x48 ]
+
+echo "-- focus"
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+xdotool key Down; sleep 0.3
+import -window root "$MEMORA_SHOTS/x11-04-stage.png"
+xdotool windowactivate --sync "$(xdotool search --onlyvisible --class mousepad | head -1)"
+wait_for '[[ -z $(popup) ]]'
+check "popup closes when another window takes focus" [ -z "$(popup)" ]
+
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+"$BIN" --toggle; wait_for '[[ -z $(popup) ]]'
+check "--toggle closes an open popup" [ -z "$(popup)" ]
+
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+xdotool key Escape; wait_for '[[ -z $(popup) ]]'
+check "Esc closes the popup" [ -z "$(popup)" ]
+
+echo "-- inline edit"
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+xdotool key alt+1; sleep 0.3
+xdotool type --delay 40 'hello from'; sleep 0.8
+xdotool key Right; sleep 0.5
+xdotool key End; xdotool type --delay 30 ' edited'; sleep 0.3
+import -window root "$MEMORA_SHOTS/x11-05-edit.png"
+xdotool windowactivate --sync "$(xdotool search --onlyvisible --class mousepad | head -1)"; sleep 0.6
+check "popup stays open while editing, even unfocused" [ -n "$(popup)" ]
+xdotool windowactivate --sync "$(popup)"; sleep 0.3
+xdotool key Return
+wait_for '[[ "$(clip)" = "hello from mousepad edited" ]]'
+check "Enter saves the edit and copies it" [ "$(clip)" = "hello from mousepad edited" ]
+
+echo "-- library"
+"$BIN" & sleep 1.5
+LIB=$(xdotool search --onlyvisible --name 'Clipboard History' | head -1)
+check "launching again opens the library" [ -n "$LIB" ]
+sleep 0.5
+import -window root "$MEMORA_SHOTS/x11-06-library.png"
+
+echo
+echo "$PASS passed, $FAIL failed  (logs and screenshots: $MEMORA_WORK, $MEMORA_SHOTS)"
+grep -E "panicked|CRITICAL" "$MEMORA_WORK/memora.log" && FAIL=$((FAIL+1))
+pkill -P $$ 2>/dev/null
+[[ $FAIL = 0 ]]
