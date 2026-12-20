@@ -166,6 +166,7 @@ row:selected .m-time { color: var(--m-muted); }
   color: var(--m-muted);
 }
 .m-hero-link { color: var(--m-link); }
+.m-hero-link.m-clickable:hover { text-decoration-line: underline; }
 
 .m-code {
   padding: 14px 16px 14px 6px;

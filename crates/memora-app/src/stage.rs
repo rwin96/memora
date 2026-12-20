@@ -314,7 +314,7 @@ impl Stage {
         let hero = match flavor {
             Flavor::Image => image_hero(clip),
             Flavor::Color => color_hero(text),
-            Flavor::Link => link_hero(text),
+            Flavor::Link => link_hero(clip.id, text),
             Flavor::Email => email_hero(text),
             Flavor::Path => path_hero(text),
             Flavor::Code => code_hero(text),
@@ -725,7 +725,7 @@ fn code_markup(code: &str) -> String {
     out
 }
 
-fn link_hero(text: &str) -> gtk::Widget {
+fn link_hero(id: memora_core::ClipId, text: &str) -> gtk::Widget {
     let t = text.trim();
     let without_scheme = t.split_once("://").map_or(t, |(_, r)| r);
     let host = match without_scheme.find(['/', '?', '#']) {
@@ -737,6 +737,24 @@ fn link_hero(text: &str) -> gtk::Widget {
     let title = label(host, "m-hero-title");
     let full = label(&truncate(t, 600), "m-hero-sub");
     full.add_css_class("m-hero-link");
+    // Click the link to open it in the browser (the `item.open-link`
+    // action of the popup or library window this preview is in).
+    if memora_core::flavor::link_url(t).is_some() {
+        full.add_css_class("m-clickable");
+        full.set_cursor_from_name(Some("pointer"));
+        let click = gtk::GestureClick::builder().button(1).build();
+        click.connect_released(move |gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            // After the click is fully handled: opening closes the popup,
+            // which must not happen in the middle of its pointer events.
+            if let Some(w) = gesture.widget() {
+                glib::idle_add_local_once(move || {
+                    let _ = w.activate_action("item.open-link", Some(&id.to_variant()));
+                });
+            }
+        });
+        full.add_controller(click);
+    }
     centered(&[&tile, title.upcast_ref(), full.upcast_ref()])
 }
 

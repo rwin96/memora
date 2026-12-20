@@ -265,11 +265,23 @@ wait_for 'grep -q example.net "$OPENED"'
 check "Ctrl+click on a link opens it (www. gets https://)" grep -qxF 'https://www.example.net/page' "$OPENED"
 check "…without copying it again" [ "$(clip)" = 'www.example.net/page' ]
 
+printf 'https://example.com/preview-click' | xclip -selection clipboard
+newest_is 'https://example.com/preview-click'
+open_popup
+eval "$(xdotool getwindowgeometry --shell "$(popup)")"
+xdotool mousemove $((X + 400)) $((Y + 288)); sleep 0.4
+import -window root "$MEMORA_SHOTS/x11-links-preview-hover.png"
+xdotool click 1
+wait_for 'grep -q preview-click "$OPENED"'
+check "clicking the blue link in the preview opens it" grep -qxF 'https://example.com/preview-click' "$OPENED"
+wait_for '[[ -z $(popup) ]]'
+check "…and closes the popup" [ -z "$(popup)" ]
+
 printf 'https://example.com/from-menu' | xclip -selection clipboard
 newest_is 'https://example.com/from-menu'
 open_popup
 first_row
-xdotool mousemove "$RX" "$RY" click 3; sleep 0.6
+xdotool mousemove "$RX" "$RY"; sleep 0.3; xdotool click 3; sleep 0.6
 import -window root "$MEMORA_SHOTS/x11-links-menu.png"
 xdotool mousemove "$RX" $((RY + 55)) click 1  # "Open Link", under "Copy"
 wait_for 'grep -q from-menu "$OPENED"'
