@@ -15,6 +15,9 @@ const XML = `<node><interface name="io.github.memora.TestProbe">
   <method name="HideOverview"/>
   <method name="GetClipboardText"><arg type="s" direction="out"/></method>
   <method name="Screenshot"><arg type="s" direction="in"/></method>
+  <method name="GetIndicator"><arg type="s" direction="out"/></method>
+  <method name="OpenIndicator"><arg type="b" direction="in"/></method>
+  <method name="ActivateIndicatorItem"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
 </interface></node>`;
 
 export default class Probe extends Extension {
@@ -83,6 +86,42 @@ export default class Probe extends Extension {
                 invocation.return_dbus_error('io.github.memora.TestProbe.Error', e.message);
             }
         });
+    }
+
+    // The Memora top-bar icon (bridge v4): whether it is shown, and its menu.
+    _indicator() {
+        return Main.panel.statusArea['memora-indicator'] ?? null;
+    }
+
+    _menuItems() {
+        const ind = this._indicator();
+        return ind ? ind.menu._getMenuItems().filter(i => i.label && i.reactive) : [];
+    }
+
+    GetIndicator() {
+        const ind = this._indicator();
+        return JSON.stringify({
+            visible: !!ind && ind.visible && ind.get_parent() !== null,
+            items: this._menuItems().map(i => ({label: i.label.text,
+                has_icon: !!i._icon?.gicon,
+                icon: i._icon?.gicon?.to_string() ?? null})),
+        });
+    }
+
+    OpenIndicator(open) {
+        const ind = this._indicator();
+        if (ind)
+            open ? ind.menu.open() : ind.menu.close();
+    }
+
+    // Stands in for a mouse click (pointer injection does not reach the
+    // headless Shell).
+    ActivateIndicatorItem(label) {
+        const item = this._menuItems().find(i => i.label.text === label);
+        if (!item)
+            return false;
+        item.activate(null);
+        return true;
     }
 
     GetClipboardTextAsync(_p, invocation) {

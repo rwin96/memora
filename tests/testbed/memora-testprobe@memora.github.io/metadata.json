@@ -2,5 +2,5 @@
   "uuid": "memora-testprobe@memora.github.io",
   "name": "Memora Test Probe (testbed only)",
   "description": "Exposes compositor state to the Memora end-to-end tests. Never install in a real session.",
-  "shell-version": ["50"]
+  "shell-version": ["50", "51"]
 }

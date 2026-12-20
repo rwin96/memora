@@ -199,6 +199,11 @@ def stop_memora():
     procs.remove(memora_proc)
 
 
+def indicator():
+    return json.loads(call("org.gnome.Shell", "/io/github/memora/TestProbe",
+                           "io.github.memora.TestProbe", "GetIndicator", reply="(s)")[0])
+
+
 def bridge(method, params=None, reply=None):
     return call("org.gnome.Shell", "/io/github/memora/Bridge", "io.github.memora.Bridge1",
                 method, params, reply)
@@ -235,7 +240,7 @@ def run():
     caps = call("org.gnome.Shell", "/io/github/memora/Bridge", "io.github.memora.Bridge1",
                 "GetCapabilities", reply="(a{sv})")[0]
     check("bridge exposes capabilities, shortcut registered",
-          caps["shortcut_registered"] and caps["bridge_version"] == 3, f"shortcut={caps['shortcut']}")
+          caps["shortcut_registered"] and caps["bridge_version"] == 4, f"shortcut={caps['shortcut']}")
 
     print("\n== capture ==")
     hello = "hello world from memora"
@@ -276,6 +281,44 @@ def run():
     time.sleep(0.8)
     raw = open(MEMORA_STATE).read()
     check("password-manager hint: content not captured", len(memora()["entries"]) == n and "hunter2" not in raw)
+
+    print("\n== top-bar icon ==")
+    ind = wait(lambda: (i := indicator())["visible"] and len(i["items"]) >= 3 and i, 5, "top-bar icon")
+    labels = [x["label"] for x in ind["items"]]
+    check("top-bar icon shows the recent copies, newest first", labels[0].startswith("Image ") and labels[1] == hello
+          and labels[-1] == "Open Memora", f"{labels}")
+    check("Persian text listed intact", persian in labels)
+    check("image item shows its thumbnail", "thumbnails" in (ind["items"][0]["icon"] or ""),
+          ind["items"][0]["icon"] or "no icon")
+    call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+         "OpenIndicator", GLib.Variant("(b)", (True,)))
+    time.sleep(0.6)
+    call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+         "Screenshot", GLib.Variant("(s)", (os.path.join(os.environ["MEMORA_TESTBED"], "indicator.png"),)))
+    ok = call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+              "ActivateIndicatorItem", GLib.Variant("(s)", (persian,)), "(b)")[0]
+    wait(lambda: probe_clipboard_text() == persian, 5, "copy from the top-bar menu")
+    check("choosing an item in the menu copies it", ok and probe_clipboard_text() == persian)
+    wait(lambda: memora()["entries"][0]["text"] == persian, 5, "copied item to the top")
+    wait(lambda: indicator()["items"][0]["label"] == persian, 5, "menu follows history")
+    check("menu follows the history (copied item moves to the top)", True)
+    app_set_state(MEMORA_ID, "show-indicator", GLib.Variant("b", False))
+    wait(lambda: not indicator()["visible"], 5, "icon hidden")
+    check("Preferences switch hides the icon", True)
+    app_set_state(MEMORA_ID, "show-indicator", GLib.Variant("b", True))
+    wait(lambda: indicator()["visible"], 5, "icon shown")
+    check("…and shows it again", True)
+    stop_memora()
+    wait(lambda: not indicator()["visible"], 5, "icon gone with the app")
+    check("icon disappears when Memora quits", True)
+    start_memora()
+    wait(lambda: indicator()["visible"] and len(indicator()["items"]) >= 3, 10, "icon back")
+    check("icon comes back when Memora starts", True)
+    # Put the history back in the order the popup tests below expect.
+    for label in (hello, labels[0]):
+        call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+             "ActivateIndicatorItem", GLib.Variant("(s)", (label,)), "(b)")
+        wait(lambda: indicator()["items"][0]["label"] == label, 5, "order restored")
 
     print("\n== popup, shortcut, focus ==")
     app_action(SOURCE_ID, "set-text", GLib.Variant("s", ""))
