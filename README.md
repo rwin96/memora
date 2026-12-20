@@ -27,7 +27,8 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 | Environment | Status |
 |---|---|
 | **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. Install the `.deb` below |
-| Other distributions with **GNOME 50 on Wayland** (Fedora, Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
+| **Fedora 45, GNOME 51, Wayland** | 🧪 Passes the full headless GNOME test suite; not yet tried on a real Fedora GNOME desktop |
+| Other distributions with **GNOME 50 or 51 on Wayland** (Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
 | **Fedora 45, i3 4.25 on X11** | 🧪 Built from source, passes the headless X11 test suite; real-desktop testing in progress. See [i3 on X11](#i3-on-x11) |
 | GNOME 49 or older | ❌ The bridge extension is only marked for GNOME 50 |
 | Other X11 window managers | Should work like i3 (bind a key to `memora --toggle`). Not tested yet |
@@ -148,6 +149,8 @@ Differences from GNOME:
 Memora has two windows:
 - **The popup** (Super+Shift+V) for quick picks. It closes as soon as you copy.
 - **The history library** for browsing and tidying up. It stays open when you copy. Open it by launching Memora from the app grid, or with Ctrl+H in the popup.
+
+On GNOME, Memora also puts an icon in the **top bar**: click it for your 10 most recent copies, and click one to copy it. Turn it off in Preferences → General → Show icon in the top bar. (After updating from 0.1, log out and back in once so GNOME loads the new extension.)
 
 <p align="center">
   <img src="assets/screenshots/inline-editing.png" width="49%" alt="Editing a code snippet in the preview pane">
