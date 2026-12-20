@@ -14,10 +14,14 @@
 //   * centers and focuses the popup window (Wayland clients cannot position
 //     themselves and may be denied focus without an activation token),
 //   * v4: shows a top-bar icon whose menu lists the recent items the app
-//     sends (SetIndicator); choosing one asks the app to copy it.
+//     sends (SetIndicator); choosing one asks the app to copy it,
+//   * v4: on the app's request ("Paste after choosing", off by default),
+//     presses Ctrl+V (Ctrl+Shift+V in terminals) in the window that gets
+//     focus back after the popup or menu closes.
 //
 // Clipboard contents are never logged.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -88,6 +92,9 @@ const BRIDGE_XML = `
       <arg type="b" name="visible" direction="in"/>
       <arg type="aa{sv}" name="items" direction="in"/>
     </method>
+    <!-- v4: paste into the window that gets focus back (Ctrl+V, or
+         Ctrl+Shift+V in terminals). Only the subscribed app may ask. -->
+    <method name="Paste"/>
     <signal name="ClipboardChanged">
       <arg type="a{sv}" name="event"/>
     </signal>
@@ -180,6 +187,22 @@ class MemoraIndicator extends PanelMenu.Button {
     }
 });
 
+// Terminals paste with Ctrl+Shift+V (Ctrl+V is a control character there).
+const TERMINALS = ['terminal', 'ptyxis', 'console', 'kitty', 'alacritty', 'foot', 'wezterm',
+    'ghostty', 'xterm', 'rxvt', 'konsole', 'tilix', 'terminator', 'blackbox', 'terminology',
+    'sakura', 'guake', 'tilda', 'yakuake', 'contour', 'warp', 'tabby', 'hyper', 'cool-retro-term'];
+
+export function isTerminal(wmClass) {
+    const c = (wmClass ?? '').toLowerCase();
+    return c === 'st' || c === 'st-256color' || TERMINALS.some(t => c.includes(t));
+}
+
+// Linux input event codes: physical keys, so pasting works whatever
+// keyboard layout (e.g. Persian) is active.
+const KEY_LEFTCTRL = 29;
+const KEY_LEFTSHIFT = 42;
+const KEY_V = 47;
+
 function normalizeAppId(id) {
     return id.replace(/\.desktop$/, '').toLowerCase();
 }
@@ -217,6 +240,8 @@ export default class MemoraBridgeExtension extends Extension {
         });
 
         this._indicator = null;
+        this._pasteSource = 0;
+        this._keyboard = null;
 
         // Tell an already-running app (e.g. after unlock re-enables us) to re-subscribe.
         this._dbus.emit_signal('Ready', null);
@@ -234,6 +259,11 @@ export default class MemoraBridgeExtension extends Extension {
         this._popup = null;
         this._indicator?.destroy();
         this._indicator = null;
+        if (this._pasteSource)
+            GLib.source_remove(this._pasteSource);
+        this._pasteSource = 0;
+        this._keyboard?.run_dispose();
+        this._keyboard = null;
         if (this._subscriberWatch)
             Gio.bus_unwatch_name(this._subscriberWatch);
         this._dbus.unexport();
@@ -410,6 +440,51 @@ export default class MemoraBridgeExtension extends Extension {
                 Object.entries(it).map(([k, v]) => [k, v instanceof GLib.Variant ? v.recursiveUnpack() : v]))));
         }
         invocation.return_value(null);
+    }
+
+    PasteAsync(_params, invocation) {
+        if (invocation.get_sender() === this._subscriber)
+            this._pasteWhenFocused();
+        invocation.return_value(null);
+    }
+
+    // Waits (up to a second) until another window has focus and no Shell
+    // menu or overview is up, then presses the paste keys there.
+    _pasteWhenFocused() {
+        if (this._pasteSource)
+            GLib.source_remove(this._pasteSource);
+        const deadline = GLib.get_monotonic_time() + 1000000;
+        let seen = null;
+        this._pasteSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 25, () => {
+            const win = global.display.focus_window;
+            const ready = win && win.get_wm_class() !== APP_ID && Main.modalCount === 0 &&
+                !Main.overview.visible;
+            // The same window on two polls: it has had time to take focus.
+            if (ready && seen === win) {
+                this._pasteSource = 0;
+                this._pressPaste(isTerminal(win.get_wm_class()));
+                return GLib.SOURCE_REMOVE;
+            }
+            seen = ready ? win : null;
+            if (GLib.get_monotonic_time() > deadline) {
+                this._pasteSource = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _pressPaste(terminal) {
+        if (!this._keyboard) {
+            const seat = global.stage.get_context().get_backend().get_default_seat();
+            this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        }
+        const keys = terminal ? [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V] : [KEY_LEFTCTRL, KEY_V];
+        const t = GLib.get_monotonic_time();
+        for (const k of keys)
+            this._keyboard.notify_key(t, k, Clutter.KeyState.PRESSED);
+        for (const k of [...keys].reverse())
+            this._keyboard.notify_key(t, k, Clutter.KeyState.RELEASED);
     }
 
     _showIndicator(visible, items) {
