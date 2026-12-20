@@ -345,6 +345,34 @@ def run():
     wait(lambda: source_entry() == hello, 5, "user paste")
     check("user's own Ctrl+V pastes the selected item", True)
 
+    print("\n== paste after choosing ==")
+    app_set_state(MEMORA_ID, "paste-on-copy", GLib.Variant("b", True))
+    app_action(SOURCE_ID, "set-text", GLib.Variant("s", ""))
+    wait(lambda: source_entry() == "", 5, "cleared entry")
+    open_popup(kb)
+    kb.combo("ret")  # hello is the newest item
+    wait(lambda: focus_title() == "Source", 5, "focus back to Source")
+    wait(lambda: source_entry() == hello, 5, "Memora pastes")
+    check("on: choosing in the popup pastes into the previous app", source_entry() == hello)
+    app_action(SOURCE_ID, "set-text", GLib.Variant("s", ""))
+    wait(lambda: source_entry() == "", 5, "cleared entry")
+    kb.switch_layout()  # Persian
+    app_action(MEMORA_ID, "toggle-popup")  # the shortcut's "v" can't be injected in Persian
+    wait(lambda: focus_title() == "Memora", 5, "popup focus")
+    kb.combo("ret")
+    wait(lambda: source_entry() == hello, 5, "Memora pastes under Persian")
+    check("…also while the Persian layout is active", source_entry() == hello)
+    kb.switch_layout()  # back to English
+    app_action(SOURCE_ID, "set-text", GLib.Variant("s", ""))
+    wait(lambda: source_entry() == "", 5, "cleared entry")
+    call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+         "ActivateIndicatorItem", GLib.Variant("(s)", (hello,)), "(b)")
+    wait(lambda: source_entry() == hello, 5, "paste from the top-bar menu")
+    check("…and when choosing in the top-bar menu", source_entry() == hello)
+    app_set_state(MEMORA_ID, "paste-on-copy", GLib.Variant("b", False))
+    app_action(SOURCE_ID, "set-text", GLib.Variant("s", ""))
+    wait(lambda: source_entry() == "", 5, "cleared entry")
+
     # Order is now [hello, image, persian]: Down once selects the image.
     open_popup(kb)
     kb.combo("down")

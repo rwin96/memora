@@ -222,6 +222,43 @@ wait_for "[[ \$(entries) -gt $N ]]"
 check "spreadsheet cells (text + bitmap) stay text" [ "$(newest kind)" = text ]
 wait $OFFER
 
+echo "-- paste after choosing"
+TGT="$MEMORA_WORK/target.json"
+python3 "$ROOT/tests/x11/target.py" "$TGT" & TARGET=$!
+wait_for '[[ -n $(xdotool search --onlyvisible --name "^Paste Target$" 2>/dev/null) ]]'
+TW=$(xdotool search --onlyvisible --name '^Paste Target$' | head -1)
+tgt() { python3 -c "import json; print(json.load(open('$TGT'))['$1'])"; }
+choose_newest() {  # $1 = text made newest; picks it in the popup with Enter
+  printf '%s' "$1" | xclip -selection clipboard
+  wait_for "[[ \"\$(jq_ \"s['entries'][0]['text']\")\" = '$1' ]]"
+  xdotool windowactivate --sync "$2"; sleep 0.3
+  "$BIN" --toggle; wait_for '[[ -n $(popup) ]]'; sleep 0.3
+  xdotool key Return; wait_for '[[ -z $(popup) ]]'
+}
+choose_newest "first pick" "$TW"; sleep 1.2
+check "off by default: choosing only copies" [ -z "$(tgt text)" ]
+gapplication action io.github.memora.Memora paste-on-copy
+choose_newest "pasted by Memora" "$TW"
+wait_for '[[ "$(tgt text)" = "pasted by Memora" ]]'
+check "on: the item is pasted into the previous window" [ "$(tgt text)" = "pasted by Memora" ]
+check "…with Ctrl+V" grep -q '"ctrl+v"' "$TGT"
+check "…and that window has focus again" [ "$(xdotool getactivewindow)" = "$TW" ]
+setxkbmap -layout ir,us
+choose_newest "pasted under Persian" "$TW"
+wait_for '[[ "$(tgt text)" = *"pasted under Persian" ]]'
+check "pastes while the Persian layout is active" grep -q 'pasted under Persian' "$TGT"
+setxkbmap -layout us
+kill $TARGET
+TERM_STATE="$MEMORA_WORK/term.json"
+python3 "$ROOT/tests/x11/target.py" "$TERM_STATE" --class kitty --title "Fake Terminal" & FAKE_TERM=$!
+wait_for '[[ -n $(xdotool search --onlyvisible --name "^Fake Terminal$" 2>/dev/null) ]]'
+FT=$(xdotool search --onlyvisible --name '^Fake Terminal$' | head -1)
+choose_newest "for the terminal" "$FT"
+wait_for "grep -q 'ctrl+shift+v' '$TERM_STATE'"
+check "terminals get Ctrl+Shift+V" grep -q '"ctrl+shift+v"' "$TERM_STATE"
+kill $FAKE_TERM
+gapplication action io.github.memora.Memora paste-on-copy
+
 echo "-- library"
 "$BIN" & sleep 1.5
 LIB=$(xdotool search --onlyvisible --name 'Clipboard History' | head -1)
