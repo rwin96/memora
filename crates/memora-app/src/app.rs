@@ -16,6 +16,7 @@ use crate::bridge::{Bridge, BridgeEvent};
 use crate::db::Db;
 use crate::library::Library;
 use crate::popup::Popup;
+use crate::x11::{self, X11Clipboard};
 use crate::ui::{self, Command, Notice, Surface};
 use crate::{autostart, images, preferences, preview};
 
@@ -34,6 +35,8 @@ pub struct Memora {
     popup: OnceCell<Rc<Popup>>,
     library: OnceCell<Rc<Library>>,
     bridge: OnceCell<Rc<Bridge>>,
+    /// X11 sessions (i3): the app reads and writes the clipboard itself.
+    x11: OnceCell<Rc<X11Clipboard>>,
     /// Started with `--background` (autostart): no window on launch.
     background: bool,
     /// Deletions made while a window is open, newest last. Ctrl+Z restores
@@ -61,6 +64,7 @@ impl Memora {
             popup: OnceCell::new(),
             library: OnceCell::new(),
             bridge: OnceCell::new(),
+            x11: OnceCell::new(),
             background,
             pending_delete: RefCell::default(),
             delete_toast: RefCell::default(),
@@ -129,6 +133,12 @@ impl Memora {
             }
         }
 
+        if x11::is_x11_session() {
+            self.start_x11();
+            self.update_notice();
+            self.dump_state();
+            return;
+        }
         let weak_ev = Rc::downgrade(&self);
         let weak_st = Rc::downgrade(&self);
         match Bridge::connect(
@@ -147,6 +157,45 @@ impl Memora {
         }
         self.update_notice();
         self.dump_state();
+    }
+
+    /// X11 (i3): no Shell extension. The window manager binds the shortcut
+    /// to `memora --toggle` and floats the popup (`scripts/install-i3.sh`).
+    fn start_x11(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let Some(clip) = X11Clipboard::connect(move |ev| with(&weak, |m| m.on_capture(ev))) else {
+            return;
+        };
+        let _ = self.x11.set(clip);
+        self.push_settings_to_bridge();
+        self.popup()
+            .set_shortcut_label(&ui::shortcut_label(&[x11::SHORTCUT.to_string()]));
+        // No compositor-side focus tracking here: the popup closes when it
+        // stays inactive briefly (X11 layout switching never steals focus;
+        // the delay rides out transient focus moves such as menu grabs).
+        let weak = Rc::downgrade(self);
+        self.popup().window().connect_is_active_notify(move |w| {
+            if w.is_active() {
+                return;
+            }
+            let weak = weak.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                with(&weak, |m| {
+                    if !m.popup().window().is_active() && !m.library().window().is_active() {
+                        m.popup().on_focus_lost();
+                    }
+                })
+            });
+        });
+    }
+
+    /// Whether some backend can read and write the clipboard.
+    fn clipboard_available(&self) -> bool {
+        self.x11.get().is_some() || self.bridge.get().is_some_and(|b| b.is_available())
+    }
+
+    pub fn is_x11(&self) -> bool {
+        self.x11.get().is_some()
     }
 
     fn install_actions(self: &Rc<Self>) {
@@ -310,6 +359,12 @@ impl Memora {
     }
 
     fn push_settings_to_bridge(&self) {
+        if let Some(x) = self.x11.get() {
+            let settings = self.settings.borrow();
+            x.set_capture_enabled(settings.capture_enabled);
+            x.set_excluded_apps(&settings.excluded_apps);
+            return;
+        }
         let Some(bridge) = self.bridge.get().filter(|b| b.is_available()) else {
             return;
         };
@@ -332,8 +387,7 @@ impl Memora {
     /// The most important persistent problem or state, shown as a banner in
     /// both windows.
     fn notice(&self) -> Option<Notice> {
-        let available = self.bridge.get().is_some_and(|b| b.is_available());
-        if !available {
+        if !self.clipboard_available() {
             return Some(Notice {
                 title: "Memora can't see the clipboard: its GNOME Shell extension isn't running"
                     .into(),
@@ -374,9 +428,14 @@ impl Memora {
         let gnome = std::env::var("XDG_CURRENT_DESKTOP")
             .is_ok_and(|d| d.split(':').any(|p| p.eq_ignore_ascii_case("GNOME")));
         let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
-        let body = if !gnome || !wayland {
-            "Memora currently works only on GNOME with Wayland. It needs its GNOME Shell \
-             extension to read and set the clipboard."
+        let x11 = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "x11");
+        let body = if x11 {
+            "Memora could not open the X11 clipboard. Make sure it runs inside your \
+             X11 session (DISPLAY is set), then start it again."
+                .to_string()
+        } else if !gnome || !wayland {
+            "Memora works on GNOME with Wayland and on X11 (tested with i3). It needs \
+             its GNOME Shell extension to read and set the clipboard on GNOME."
                 .to_string()
         } else {
             "Memora reads and sets the clipboard through its GNOME Shell extension, \
@@ -465,6 +524,32 @@ impl Memora {
                         Ok(Ok(image)) => image,
                         Ok(Err(e)) => return eprintln!("[memora] image capture failed: {e}"),
                         Err(_) => return eprintln!("[memora] image capture worker panicked"),
+                    };
+                    eprintln!(
+                        "[memora] captured image ({} bytes, {})",
+                        image.bytes.len(),
+                        image.mime_type
+                    );
+                    let res = self
+                        .db()
+                        .run(move |s| s.insert_image(&image, &source_app, now_ms()))
+                        .await;
+                    self.after_insert(res);
+                });
+            }
+            BridgeEvent::ImageData {
+                bytes,
+                mime_type,
+                source_app,
+            } => {
+                if !allowed(&source_app, "an image") {
+                    return;
+                }
+                glib::spawn_future_local(async move {
+                    let Ok(image) =
+                        gio::spawn_blocking(move || images::prepare_bytes(bytes, &mime_type)).await
+                    else {
+                        return eprintln!("[memora] image capture worker panicked");
                     };
                     eprintln!(
                         "[memora] captured image ({} bytes, {})",
@@ -611,12 +696,14 @@ impl Memora {
             let Some(clip) = self.get(id).await else {
                 return;
             };
-            let Some(bridge) = self.bridge().filter(|b| b.is_available()) else {
+            let x11 = self.x11.get().cloned();
+            let bridge = self.bridge().filter(|b| b.is_available());
+            if x11.is_none() && bridge.is_none() {
                 return self.notify(
                     "Memora can't reach the clipboard",
                     "The GNOME Shell bridge is not active.",
                 );
-            };
+            }
             let this = self.clone();
             let done = Box::new(move |res: Result<(), glib::Error>| match res {
                 Err(e) => this.notify("Copy failed", e.message()),
@@ -631,10 +718,14 @@ impl Memora {
                     });
                 }
             });
-            match (&clip.text, &clip.image) {
-                (Some(text), _) => bridge.set_text(text, done),
-                (None, Some(image)) => {
-                    bridge.set_image(&image.path.to_string_lossy(), &image.mime_type, done)
+            match (&clip.text, &clip.image, x11, bridge) {
+                (Some(text), _, Some(x), _) => x.set_text(text, done),
+                (Some(text), _, None, Some(b)) => b.set_text(text, done),
+                (None, Some(image), Some(x), _) => {
+                    x.set_image(&image.path.to_string_lossy(), &image.mime_type, done)
+                }
+                (None, Some(image), None, Some(b)) => {
+                    b.set_image(&image.path.to_string_lossy(), &image.mime_type, done)
                 }
                 _ => {}
             }
@@ -887,7 +978,7 @@ impl Memora {
         let Some(path) = self.state_path.clone() else {
             return;
         };
-        let available = self.bridge.get().is_some_and(|b| b.is_available());
+        let available = self.clipboard_available();
         let notice = self.notice().map(|n| n.title);
         let db = self.db().clone();
         glib::spawn_future_local(async move {

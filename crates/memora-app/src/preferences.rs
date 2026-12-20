@@ -33,6 +33,14 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
     shortcut_row.add_suffix(&change);
     shortcut_row.set_activatable_widget(Some(&change));
     match m.bridge().filter(|b| b.version() >= 2) {
+        // i3/X11: the window manager owns the binding.
+        _ if m.is_x11() => {
+            shortcut_row.set_subtitle(&format!(
+                "{} · change it in ~/.config/i3/memora.conf",
+                ui::shortcut_label(&[crate::x11::SHORTCUT.to_string()])
+            ));
+            change.set_sensitive(false);
+        }
         Some(bridge) => {
             shortcut_row.set_subtitle(&ui::shortcut_label(&bridge.capabilities().shortcut))
         }

@@ -29,6 +29,12 @@ pub enum BridgeEvent {
         mime_type: String,
         source_app: String,
     },
+    /// X11 backend: image bytes read directly (no hand-over file).
+    ImageData {
+        bytes: Vec<u8>,
+        mime_type: String,
+        source_app: String,
+    },
     Sensitive {
         source_app: String,
     },

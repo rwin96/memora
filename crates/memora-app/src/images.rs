@@ -12,19 +12,22 @@ const THUMBNAIL_MAX: i32 = 320;
 pub fn prepare(handover: &Path, mime_type: &str) -> std::io::Result<NewImage> {
     let bytes = fs::read(handover);
     let _ = fs::remove_file(handover); // never leave clipboard data in the runtime dir
-    let bytes = bytes?;
+    Ok(prepare_bytes(bytes?, mime_type))
+}
+
+pub fn prepare_bytes(bytes: Vec<u8>, mime_type: &str) -> NewImage {
     let (width, height, thumbnail_png) = match decode(&bytes, mime_type) {
         Some((w, h, t)) => (Some(w), Some(h), t),
         // Undecodable images are still stored and can be copied back.
         None => (None, None, None),
     };
-    Ok(NewImage {
+    NewImage {
         bytes,
         mime_type: mime_type.to_string(),
         width,
         height,
         thumbnail_png,
-    })
+    }
 }
 
 fn decode(bytes: &[u8], mime_type: &str) -> Option<(u32, u32, Option<Vec<u8>>)> {

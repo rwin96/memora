@@ -11,6 +11,7 @@ mod preferences;
 mod preview;
 mod stage;
 mod ui;
+mod x11;
 
 use std::collections::HashMap;
 
@@ -34,8 +35,8 @@ fn main() -> glib::ExitCode {
     app.run_with_args(&args[..1])
 }
 
-/// `memora --toggle`: for desktops without the GNOME bridge, bind a custom
-/// shortcut to this command.
+/// `memora --toggle`: for desktops without the GNOME bridge (i3: see
+/// `scripts/install-i3.sh`), bind a custom shortcut to this command.
 fn toggle_running_instance() -> glib::ExitCode {
     let res = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
         let params = (
