@@ -38,6 +38,8 @@ EXT="$PKG/usr/share/gnome-shell/extensions/$UUID"
 mkdir -p "$EXT/schemas"
 install -m0644 "$ROOT/extension/$UUID/extension.js" "$ROOT/extension/$UUID/metadata.json" "$EXT/"
 install -m0644 "$ROOT/extension/$UUID/schemas/"*.gschema.xml "$EXT/schemas/"
+install -d "$EXT/icons"
+install -m0644 "$ROOT/extension/$UUID/icons/"*.svg "$EXT/icons/"
 glib-compile-schemas "$EXT/schemas"
 
 DOC="$PKG/usr/share/doc/memora"

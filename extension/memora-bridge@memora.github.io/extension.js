@@ -12,17 +12,22 @@
 //     the data, so the app does not need focus or to stay alive),
 //   * registers the global shortcut and asks the app to toggle its popup,
 //   * centers and focuses the popup window (Wayland clients cannot position
-//     themselves and may be denied focus without an activation token).
+//     themselves and may be denied focus without an activation token),
+//   * v4: shows a top-bar icon whose menu lists the recent items the app
+//     sends (SetIndicator); choosing one asks the app to copy it.
 //
 // Clipboard contents are never logged.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 export const APP_ID = 'io.github.memora.Memora';
@@ -30,7 +35,7 @@ const APP_OBJECT_PATH = '/io/github/memora/Memora';
 const POPUP_TITLE = 'Memora';
 const BRIDGE_PATH = '/io/github/memora/Bridge';
 const BRIDGE_IFACE = 'io.github.memora.Bridge1';
-const BRIDGE_VERSION = 3;
+const BRIDGE_VERSION = 4;
 
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
@@ -77,6 +82,12 @@ const BRIDGE_XML = `
       <arg type="s" name="path" direction="in"/>
       <arg type="s" name="mime_type" direction="in"/>
     </method>
+    <!-- v4: top-bar icon. items: id (x), label (s), kind (s: text, link, email,
+         color, path, code, image), thumbnail (s, optional path), pinned (b). -->
+    <method name="SetIndicator">
+      <arg type="b" name="visible" direction="in"/>
+      <arg type="aa{sv}" name="items" direction="in"/>
+    </method>
     <signal name="ClipboardChanged">
       <arg type="a{sv}" name="event"/>
     </signal>
@@ -115,6 +126,60 @@ export function normalizeAccelerator(accel) {
     return [...[...mods].sort(), rest.toLowerCase()].join('+');
 }
 
+const KIND_ICONS = {
+    text: 'text-x-generic-symbolic',
+    link: 'web-browser-symbolic',
+    email: 'mail-unread-symbolic',
+    color: 'color-select-symbolic',
+    path: 'folder-symbolic',
+    code: 'text-x-script-symbolic',
+    image: 'image-x-generic-symbolic',
+};
+
+// The top-bar icon and its menu of recent items. Holds no data of its own:
+// the app sends the list, and choosing an item asks the app to copy it.
+const MemoraIndicator = GObject.registerClass(
+class MemoraIndicator extends PanelMenu.Button {
+    _init(extension) {
+        super._init(0.5, 'Memora');
+        this._ext = extension;
+        this.add_child(new St.Icon({
+            gicon: Gio.icon_new_for_string(
+                GLib.build_filenamev([extension.path, 'icons', 'memora-symbolic.svg'])),
+            style_class: 'system-status-icon',
+        }));
+        this.setItems([]);
+    }
+
+    setItems(items) {
+        this.menu.removeAll();
+        const title = new PopupMenu.PopupMenuItem('Recent copies', {reactive: false});
+        title.label.add_style_class_name('popup-subtitle-menu-item');
+        this.menu.addMenuItem(title);
+        if (items.length === 0) {
+            this.menu.addMenuItem(new PopupMenu.PopupMenuItem('Nothing copied yet',
+                {reactive: false}));
+        }
+        for (const it of items) {
+            const thumb = it.thumbnail && GLib.file_test(it.thumbnail, GLib.FileTest.EXISTS)
+                ? Gio.FileIcon.new(Gio.File.new_for_path(it.thumbnail))
+                : Gio.ThemedIcon.new(KIND_ICONS[it.kind] ?? KIND_ICONS.text);
+            const item = new PopupMenu.PopupImageMenuItem(it.label, thumb);
+            item.label.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
+            item.label.x_expand = true;
+            if (it.pinned)
+                item.setOrnament(PopupMenu.Ornament.DOT);
+            item.connect('activate', () => this._ext._activateApp('copy-item',
+                [new GLib.Variant('x', it.id)]));
+            this.menu.addMenuItem(item);
+        }
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const open = new PopupMenu.PopupMenuItem('Open Memora');
+        open.connect('activate', () => this._ext._activateApp('show-library', []));
+        this.menu.addMenuItem(open);
+    }
+});
+
 function normalizeAppId(id) {
     return id.replace(/\.desktop$/, '').toLowerCase();
 }
@@ -151,6 +216,8 @@ export default class MemoraBridgeExtension extends Extension {
             this._shortcutRegistered = this._registerShortcut();
         });
 
+        this._indicator = null;
+
         // Tell an already-running app (e.g. after unlock re-enables us) to re-subscribe.
         this._dbus.emit_signal('Ready', null);
     }
@@ -165,6 +232,8 @@ export default class MemoraBridgeExtension extends Extension {
         global.display.disconnect(this._windowCreatedId);
         global.display.disconnect(this._focusId);
         this._popup = null;
+        this._indicator?.destroy();
+        this._indicator = null;
         if (this._subscriberWatch)
             Gio.bus_unwatch_name(this._subscriberWatch);
         this._dbus.unexport();
@@ -225,9 +294,13 @@ export default class MemoraBridgeExtension extends Extension {
     }
 
     _requestPopup() {
+        this._activateApp('toggle-popup', []);
+    }
+
+    _activateApp(action, params) {
         Gio.DBus.session.call(APP_ID, APP_OBJECT_PATH, 'org.freedesktop.Application',
             'ActivateAction',
-            new GLib.Variant('(sava{sv})', ['toggle-popup', [], {}]),
+            new GLib.Variant('(sava{sv})', [action, params, {}]),
             null, Gio.DBusCallFlags.NONE, 2000, null,
             (conn, res) => {
                 try {
@@ -322,9 +395,39 @@ export default class MemoraBridgeExtension extends Extension {
                     this._subscriber = null;
                     Gio.bus_unwatch_name(this._subscriberWatch);
                     this._subscriberWatch = 0;
+                    // The app quit: its icon goes with it.
+                    this._showIndicator(false, []);
                 }
             });
         invocation.return_value(null);
+    }
+
+    SetIndicatorAsync([visible, items], invocation) {
+        // Only the subscribed app may fill the menu.
+        if (invocation.get_sender() === this._subscriber) {
+            // a{sv} values arrive as GLib.Variant: unpack them.
+            this._showIndicator(visible, items.map(it => Object.fromEntries(
+                Object.entries(it).map(([k, v]) => [k, v instanceof GLib.Variant ? v.recursiveUnpack() : v]))));
+        }
+        invocation.return_value(null);
+    }
+
+    _showIndicator(visible, items) {
+        if (!visible) {
+            this._indicator?.destroy();
+            this._indicator = null;
+            return;
+        }
+        if (!this._indicator) {
+            this._indicator = new MemoraIndicator(this);
+            // The Shell may destroy the panel (and us) first, e.g. at logout.
+            this._indicator.connect('destroy', () => {
+                this._indicator = null;
+            });
+            Main.panel.addToStatusArea('memora-indicator', this._indicator);
+        }
+        this._indicator.setItems(items.filter(it => typeof it.id === 'number' &&
+            typeof it.label === 'string'));
     }
 
     SetExcludedApps(appIds) {

@@ -1,8 +1,8 @@
 {
   "uuid": "memora-bridge@memora.github.io",
   "name": "Memora Bridge",
-  "description": "Clipboard and global-shortcut bridge for the Memora clipboard manager. Has no UI of its own; it forwards clipboard changes to the Memora app over D-Bus and never sends data off the machine.",
-  "shell-version": ["50"],
+  "description": "Clipboard and global-shortcut bridge for the Memora clipboard manager, with an optional top-bar menu of recent copies. It forwards clipboard changes to the Memora app over D-Bus and never sends data off the machine.",
+  "shell-version": ["50", "51"],
   "settings-schema": "org.gnome.shell.extensions.memora-bridge",
   "url": "https://github.com/rwin96/memora",
   "version-name": "0.1.0"
