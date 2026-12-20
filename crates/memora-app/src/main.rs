@@ -11,6 +11,7 @@ mod preferences;
 mod preview;
 mod stage;
 mod ui;
+mod update;
 mod x11;
 
 use std::collections::HashMap;

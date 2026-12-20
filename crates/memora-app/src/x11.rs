@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use gtk::gio::prelude::*;
 use gtk::glib::object::Cast;
-use gtk::{gdk, gio, glib};
 use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
 use x11rb::rust_connection::RustConnection;
@@ -256,9 +256,11 @@ impl X11Clipboard {
                 }
             }
             let provider = gdk::ContentProvider::new_union(&providers);
-            done(clipboard.set_content(Some(&provider)).map_err(|e| {
-                glib::Error::new(gio::IOErrorEnum::Failed, &e.to_string())
-            }));
+            done(
+                clipboard
+                    .set_content(Some(&provider))
+                    .map_err(|e| glib::Error::new(gio::IOErrorEnum::Failed, &e.to_string())),
+            );
         });
     }
 }
@@ -318,7 +320,10 @@ fn app_id_for(instance: &str, class: &str) -> String {
     for app in &apps {
         let app_id = id(app);
         let last = app_id.rsplit('.').next().unwrap_or(&app_id);
-        if same(&app_id, class) || same(&app_id, instance) || same(last, class) || same(last, instance)
+        if same(&app_id, class)
+            || same(&app_id, instance)
+            || same(last, class)
+            || same(last, instance)
         {
             return app_id;
         }

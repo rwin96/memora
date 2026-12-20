@@ -29,6 +29,8 @@ pub struct Library {
     window: adw::Window,
     toasts: adw::ToastOverlay,
     banner: adw::Banner,
+    /// "A new version is available": only in this window, never the popup.
+    update_banner: adw::Banner,
     split: adw::NavigationSplitView,
     title: adw::WindowTitle,
     search: gtk::SearchEntry,
@@ -177,9 +179,11 @@ impl Library {
             .build();
 
         let banner = adw::Banner::new("");
+        let update_banner = adw::Banner::new("");
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .build();
+        body.append(&update_banner);
         body.append(&banner);
         body.append(&split);
         split.set_vexpand(true);
@@ -209,6 +213,7 @@ impl Library {
             window,
             toasts,
             banner,
+            update_banner,
             split,
             title,
             search,
@@ -405,6 +410,10 @@ impl Library {
 
     pub fn set_notice(&self, notice: Option<&ui::Notice>) {
         ui::apply_notice(&self.banner, notice);
+    }
+
+    pub fn set_update(&self, notice: Option<&ui::Notice>) {
+        ui::apply_notice(&self.update_banner, notice);
     }
 
     /// Re-runs the current query (after the history changed).

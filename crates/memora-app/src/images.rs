@@ -110,7 +110,10 @@ mod tests {
     #[test]
     fn finds_single_image_files() {
         let p = |t| image_path_in(t).map(|(p, m)| (p.to_string_lossy().into_owned(), m));
-        assert_eq!(p("/tmp/sc1.png"), Some(("/tmp/sc1.png".into(), "image/png")));
+        assert_eq!(
+            p("/tmp/sc1.png"),
+            Some(("/tmp/sc1.png".into(), "image/png"))
+        );
         assert_eq!(
             p("/home/u/Downloads/71-مهرشاد.JPG\n"),
             Some(("/home/u/Downloads/71-مهرشاد.JPG".into(), "image/jpeg"))

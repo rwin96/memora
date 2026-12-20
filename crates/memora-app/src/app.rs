@@ -16,8 +16,9 @@ use crate::bridge::{Bridge, BridgeEvent};
 use crate::db::Db;
 use crate::library::Library;
 use crate::popup::Popup;
-use crate::x11::{self, X11Clipboard};
 use crate::ui::{self, Command, Notice, Surface};
+use crate::update::{self, Release};
+use crate::x11::{self, X11Clipboard};
 use crate::{autostart, images, preferences, preview};
 
 pub const APP_ID: &str = "io.github.memora.Memora";
@@ -26,6 +27,19 @@ pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Where the update check and install stand (shown in the library banner
+/// and in Preferences; never in the popup).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum UpdateState {
+    #[default]
+    Unknown,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Busy(String),
+    Failed(String),
 }
 
 pub struct Memora {
@@ -52,6 +66,9 @@ pub struct Memora {
     /// Test hook only: dump history as JSON here (MEMORA_TEST_STATE).
     state_path: Option<PathBuf>,
     started: Cell<bool>,
+    update: RefCell<UpdateState>,
+    /// Open Preferences dialogs; each returns false once gone.
+    update_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
 }
 
@@ -72,6 +89,8 @@ impl Memora {
             save_failing: Cell::new(false),
             state_path: std::env::var_os("MEMORA_TEST_STATE").map(PathBuf::from),
             started: Cell::new(false),
+            update: RefCell::default(),
+            update_listeners: RefCell::default(),
             hold: RefCell::default(),
         });
         let weak = Rc::downgrade(&this);
@@ -248,6 +267,16 @@ impl Memora {
         self.app.add_action(&clear);
 
         let weak = Rc::downgrade(self);
+        let install = gio::SimpleAction::new("install-update", None);
+        install.connect_activate(move |_, _| with(&weak, |m| m.install_update()));
+        self.app.add_action(&install);
+
+        let weak = Rc::downgrade(self);
+        let check = gio::SimpleAction::new("check-updates", None);
+        check.connect_activate(move |_, _| with(&weak, |m| m.check_updates(true)));
+        self.app.add_action(&check);
+
+        let weak = Rc::downgrade(self);
         let undo = gio::SimpleAction::new("undo-delete", None);
         undo.connect_activate(move |_, _| with(&weak, |m| m.undo_delete()));
         self.app.add_action(&undo);
@@ -273,6 +302,211 @@ impl Memora {
             self.popup().close();
         }
         self.library().present(filter);
+        // The app was opened (not the shortcut popup): look for updates.
+        self.check_updates(false);
+    }
+
+    // ---- updates ----------------------------------------------------------------
+
+    pub fn update_state(&self) -> UpdateState {
+        self.update.borrow().clone()
+    }
+
+    pub fn on_update_change(&self, f: impl Fn() -> bool + 'static) {
+        self.update_listeners.borrow_mut().push(Box::new(f));
+    }
+
+    fn set_update_state(&self, state: UpdateState) {
+        *self.update.borrow_mut() = state.clone();
+        let banner = match &state {
+            UpdateState::Available(r) => Some(Notice {
+                title: format!("Memora {} is available", r.version),
+                button: Some(("Update", "app.install-update")),
+            }),
+            UpdateState::Busy(what) => Some(Notice {
+                title: what.clone(),
+                button: None,
+            }),
+            UpdateState::Failed(e) => Some(Notice {
+                title: format!("Update failed: {e}"),
+                button: Some(("Try Again", "app.check-updates")),
+            }),
+            _ => None,
+        };
+        self.library().set_update(banner.as_ref());
+        // Listeners may register new ones while running: take them out first.
+        let listeners = std::mem::take(&mut *self.update_listeners.borrow_mut());
+        let kept: Vec<_> = listeners.into_iter().filter(|f| f()).collect();
+        self.update_listeners.borrow_mut().splice(0..0, kept);
+        self.dump_state();
+    }
+
+    /// Looks for a newer release: from the daily cache unless `force` (the
+    /// user asked) or the cache is older than a day.
+    pub fn check_updates(self: Rc<Self>, force: bool) {
+        if !force && !self.settings.borrow().check_updates {
+            return;
+        }
+        if matches!(
+            self.update_state(),
+            UpdateState::Checking | UpdateState::Busy(_)
+        ) {
+            return;
+        }
+        glib::spawn_future_local(async move {
+            let cached = self
+                .db()
+                .run(|s: &mut Store| {
+                    Ok::<_, StoreError>((
+                        s.setting("update_checked_at")?,
+                        s.setting("update_release")?,
+                    ))
+                })
+                .await
+                .unwrap_or((None, None));
+            let fresh = cached
+                .0
+                .and_then(|t| t.parse::<i64>().ok())
+                .is_some_and(|t| now_ms() - t < update::CHECK_INTERVAL_MS && t <= now_ms());
+            let release = if fresh && !force {
+                cached.1.as_deref().and_then(update::parse_release)
+            } else {
+                self.set_update_state(UpdateState::Checking);
+                match gio::spawn_blocking(update::fetch_latest).await {
+                    Ok(Ok(r)) => {
+                        let json = update::to_json(&r);
+                        let _ = self
+                            .db()
+                            .run(move |s| {
+                                s.set_setting("update_checked_at", &now_ms().to_string())?;
+                                s.set_setting("update_release", &json)
+                            })
+                            .await;
+                        Some(r)
+                    }
+                    Ok(Err(e)) => {
+                        eprintln!("[memora] update check failed: {e}");
+                        // Only bother the user when they asked.
+                        self.set_update_state(if force {
+                            UpdateState::Failed(e)
+                        } else {
+                            UpdateState::Unknown
+                        });
+                        return;
+                    }
+                    Err(_) => return self.set_update_state(UpdateState::Unknown),
+                }
+            };
+            self.set_update_state(match release {
+                Some(r) if update::is_newer(&r.version, update::CURRENT) => {
+                    eprintln!("[memora] update available: {}", r.version);
+                    UpdateState::Available(r)
+                }
+                Some(_) => UpdateState::UpToDate,
+                None => UpdateState::Unknown,
+            });
+        });
+    }
+
+    /// Downloads, verifies and installs the available update, asking for the
+    /// password as needed, then restarts Memora.
+    pub fn install_update(self: Rc<Self>) {
+        let UpdateState::Available(release) = self.update_state() else {
+            return;
+        };
+        let kind = update::install_kind();
+        let Some(((name, url), sha)) = update::package_for(&release, kind) else {
+            // Built from source (or no package for this system): show the page.
+            gtk::UriLauncher::new(&release.page).launch(
+                Some(self.library().window()),
+                gio::Cancellable::NONE,
+                |_| {},
+            );
+            return;
+        };
+        let version = release.version.clone();
+        glib::spawn_future_local(async move {
+            self.set_update_state(UpdateState::Busy(format!("Downloading Memora {version}…")));
+            let path =
+                match gio::spawn_blocking(move || update::download(&name, &url, sha.as_deref()))
+                    .await
+                {
+                    Ok(Ok(p)) => p,
+                    Ok(Err(e)) => return self.update_failed(e),
+                    Err(_) => return self.update_failed("download worker stopped".into()),
+                };
+            let cmd = update::install_command(kind, &path);
+            let mut wrong = false;
+            loop {
+                let password = if update::has_polkit_agent() {
+                    None
+                } else {
+                    match self.ask_password(wrong).await {
+                        Some(p) if p.is_empty() => {
+                            wrong = true;
+                            continue;
+                        }
+                        Some(p) => Some(p),
+                        None => return self.set_update_state(UpdateState::Available(release)),
+                    }
+                };
+                self.set_update_state(UpdateState::Busy(format!("Installing Memora {version}…")));
+                match update::run_as_root(cmd.clone(), password).await {
+                    Ok(()) => break,
+                    Err(update::RootError::WrongPassword) => wrong = true,
+                    Err(update::RootError::Cancelled) => {
+                        return self.set_update_state(UpdateState::Available(release));
+                    }
+                    Err(update::RootError::Failed(e)) => return self.update_failed(e),
+                }
+            }
+            let _ = std::fs::remove_file(&path);
+            eprintln!("[memora] updated to {version}; restarting");
+            self.set_update_state(UpdateState::Busy(format!(
+                "Memora {version} is installed. Restarting…"
+            )));
+            update::relaunch_after_exit();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+                self.app.quit();
+            });
+        });
+    }
+
+    /// The banner's Try Again re-checks, which offers the update again.
+    fn update_failed(&self, error: String) {
+        eprintln!("[memora] update failed: {error}");
+        self.set_update_state(UpdateState::Failed(error));
+    }
+
+    /// Memora's own password prompt, for desktops without a polkit agent
+    /// (i3 and other bare window managers). The password goes to sudo
+    /// through a pipe and is never stored.
+    async fn ask_password(&self, wrong: bool) -> Option<String> {
+        let body = if wrong {
+            "That password was not accepted. Try again."
+        } else {
+            "Installing the update needs administrator rights. Enter your password."
+        };
+        let dialog = adw::AlertDialog::new(Some("Authentication Required"), Some(body));
+        let entry = gtk::PasswordEntry::builder()
+            .show_peek_icon(true)
+            .activates_default(true)
+            .placeholder_text("Password")
+            .build();
+        dialog.set_extra_child(Some(&entry));
+        dialog.add_responses(&[("cancel", "_Cancel"), ("install", "_Install")]);
+        dialog.set_response_appearance("install", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("install"));
+        dialog.set_close_response("cancel");
+        let parent = self.window(self.active_surface()).clone();
+        // Typing goes straight into the field once the dialog is shown.
+        entry.connect_map(|e| {
+            e.grab_focus();
+        });
+        let response = dialog.choose_future(Some(&parent)).await;
+        let password = entry.text().to_string();
+        entry.set_text("");
+        (response == "install").then_some(password)
     }
 
     // ---- accessors used by the preferences UI ---------------------------------
@@ -987,6 +1221,11 @@ impl Memora {
         };
         let available = self.clipboard_available();
         let notice = self.notice().map(|n| n.title);
+        let update_state = format!("{:?}", self.update.borrow())
+            .split(['(', ' '])
+            .next()
+            .unwrap_or("")
+            .to_string();
         let db = self.db().clone();
         glib::spawn_future_local(async move {
             let Ok(clips) = db.run(|s| s.recent(200)).await else {
@@ -1009,6 +1248,7 @@ impl Memora {
                 })
                 .collect();
             let state = serde_json::json!({
+                "update": update_state,
                 "bridge_available": available,
                 "notice": notice,
                 "entries": entries,

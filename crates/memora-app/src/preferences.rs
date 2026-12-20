@@ -8,9 +8,10 @@ use gtk::{gdk, glib};
 use memora_core::Theme;
 use memora_core::store::{MAX_CAPACITY, MIN_CAPACITY};
 
-use crate::app::{Memora, with};
+use crate::app::{Memora, UpdateState, with};
 use crate::autostart;
 use crate::ui;
+use crate::update;
 
 const DEFAULT_SHORTCUT: &str = "<Super><Shift>v";
 
@@ -158,7 +159,7 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
     // -- Privacy
     let privacy = adw::PreferencesGroup::builder()
         .title("Privacy")
-        .description("Everything stays on this computer. Nothing is ever sent over the network.")
+        .description("Your clipboard history stays on this computer and is never sent anywhere.")
         .build();
     let pause_row = adw::SwitchRow::builder()
         .title("Pause capture")
@@ -186,6 +187,7 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
     });
     privacy.add(&secrets_row);
     page.add(&privacy);
+    page.add(&updates_group(m));
 
     // -- Excluded apps
     let excluded = adw::PreferencesGroup::builder()
@@ -371,4 +373,104 @@ fn record_shortcut(m: &Rc<Memora>, parent: &adw::PreferencesDialog, row: &adw::A
     });
     dialog.add_controller(keys);
     dialog.present(Some(parent));
+}
+
+/// "Updates": the automatic check, the installed version and what's new.
+fn updates_group(m: &Rc<Memora>) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title("Updates")
+        .description(
+            "Once a day, while this window is open, Memora asks GitHub for the latest \
+             release. Nothing about you or your clipboard is sent.",
+        )
+        .build();
+    let auto = adw::SwitchRow::builder()
+        .title("Check for updates")
+        .active(m.settings().check_updates)
+        .build();
+    let weak = Rc::downgrade(m);
+    auto.connect_active_notify(move |row| {
+        let on = row.is_active();
+        with(&weak, |m| {
+            m.update_settings(|s| s.check_updates = on);
+            if on {
+                m.check_updates(false);
+            }
+        });
+    });
+    group.add(&auto);
+
+    let row = adw::ActionRow::builder()
+        .title(format!("Memora {}", update::CURRENT))
+        .build();
+    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+    row.add_suffix(&button);
+    group.add(&row);
+
+    let refresh = {
+        let (row, button, weak) = (row.downgrade(), button.downgrade(), Rc::downgrade(m));
+        move || -> bool {
+            let (Some(row), Some(button), Some(m)) =
+                (row.upgrade(), button.upgrade(), weak.upgrade())
+            else {
+                return false; // dialog closed: stop listening
+            };
+            let source = update::install_kind() == update::Kind::Source;
+            let (subtitle, label, action, sensitive, suggested) = match m.update_state() {
+                UpdateState::Unknown => (
+                    "Not checked yet".to_string(),
+                    "Check Now",
+                    "app.check-updates",
+                    true,
+                    false,
+                ),
+                UpdateState::Checking => (
+                    "Checking…".into(),
+                    "Check Now",
+                    "app.check-updates",
+                    false,
+                    false,
+                ),
+                UpdateState::UpToDate => (
+                    "You have the latest version".into(),
+                    "Check Now",
+                    "app.check-updates",
+                    true,
+                    false,
+                ),
+                UpdateState::Available(r) if source => (
+                    format!(
+                        "Memora {} is available. This copy was built from source: update it with git",
+                        r.version
+                    ),
+                    "Download Page",
+                    "app.install-update",
+                    true,
+                    true,
+                ),
+                UpdateState::Available(r) => (
+                    format!("Memora {} is available", r.version),
+                    "Update",
+                    "app.install-update",
+                    true,
+                    true,
+                ),
+                UpdateState::Busy(what) => (what, "Update", "app.install-update", false, true),
+                UpdateState::Failed(e) => (e, "Check Again", "app.check-updates", true, false),
+            };
+            row.set_subtitle(&glib::markup_escape_text(&subtitle));
+            button.set_label(label);
+            button.set_action_name(Some(action));
+            button.set_sensitive(sensitive);
+            if suggested {
+                button.add_css_class("suggested-action");
+            } else {
+                button.remove_css_class("suggested-action");
+            }
+            true
+        }
+    };
+    refresh();
+    m.on_update_change(refresh);
+    group
 }

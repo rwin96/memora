@@ -21,6 +21,8 @@ async-channel = "2"
 gio-unix = "0.22"
 # X11 backend: names the focused app (WM_CLASS). Pure Rust, no unsafe in our code.
 x11rb = "0.13"
+# Update check and download (HTTPS via rustls; no system TLS dependency).
+ureq = "3"
 
 [lints]
 workspace = true
