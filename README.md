@@ -20,7 +20,7 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 - **Lets you fix it before you paste.** Press → and edit the item right in the preview. Enter saves and copies it.
 - **Keeps what matters.** Pin items so they're never removed. Delete with undo.
 - **Private by design.** No account, no sync, no network access, no telemetry. History lives in one private folder on your disk. Passwords and tokens that look like secrets are skipped, and you can exclude apps such as password managers.
-- **Never pastes for you.** Memora puts the item on the clipboard and closes; you press Ctrl+V where you want it.
+- **Pastes only if you want it to.** By default Memora puts the item on the clipboard and closes; you press Ctrl+V where you want it. Turn on Preferences → General → *Paste after choosing* and it pastes for you into the window you came from (Ctrl+V, or Ctrl+Shift+V in terminals), from the popup and the top-bar menu.
 
 ## Where it runs
 
