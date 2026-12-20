@@ -40,6 +40,14 @@ const IMAGE_MIME_PREFERENCE = ['image/png', 'image/jpeg', 'image/webp', 'image/g
 // Set by KeePassXC, KDE apps and others for passwords. Presence alone means "do not read".
 const SENSITIVE_MIMES = ['x-kde-passwordManagerHint'];
 
+// A single link or path, as browsers offer next to a copied image. Ordinary
+// text keeps priority (e.g. spreadsheet cells, which come with a bitmap too).
+function isImageReference(text) {
+    const t = text.trim();
+    return t.length > 0 && !/\s/.test(t) &&
+        ['http://', 'https://', 'data:image/', 'file://', '/'].some(p => t.startsWith(p));
+}
+
 const BRIDGE_XML = `
 <node>
   <interface name="${BRIDGE_IFACE}">
@@ -459,6 +467,12 @@ export default class MemoraBridgeExtension extends Extension {
             this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
                 if (seq !== this._seq || !text)
                     return;
+                // "Copy image" in browsers also offers the image's address as
+                // text: the picture is what the user meant.
+                if (imageMime && isImageReference(text)) {
+                    this._readImage(imageMime, seq, base);
+                    return;
+                }
                 const bytes = new TextEncoder().encode(text).length;
                 if (bytes > MAX_TEXT_BYTES)
                     this._emit({...base, kind: ['s', 'too_large'], size: ['t', bytes]});
@@ -466,17 +480,21 @@ export default class MemoraBridgeExtension extends Extension {
                     this._emit({...base, kind: ['s', 'text'], text: ['s', text]});
             });
         } else if (imageMime) {
-            this._clipboard.get_content(St.ClipboardType.CLIPBOARD, imageMime, (_c, bytes) => {
-                if (seq !== this._seq || !bytes || bytes.get_size() === 0)
-                    return;
-                if (bytes.get_size() > MAX_IMAGE_BYTES) {
-                    this._emit({...base, kind: ['s', 'too_large'], size: ['t', bytes.get_size()]});
-                    return;
-                }
-                this._handOverImage(bytes, imageMime, base);
-            });
+            this._readImage(imageMime, seq, base);
         }
         // Other formats (file lists without a text form, rich-only data) are out of scope.
+    }
+
+    _readImage(imageMime, seq, base) {
+        this._clipboard.get_content(St.ClipboardType.CLIPBOARD, imageMime, (_c, bytes) => {
+            if (seq !== this._seq || !bytes || bytes.get_size() === 0)
+                return;
+            if (bytes.get_size() > MAX_IMAGE_BYTES) {
+                this._emit({...base, kind: ['s', 'too_large'], size: ['t', bytes.get_size()]});
+                return;
+            }
+            this._handOverImage(bytes, imageMime, base);
+        });
     }
 
     _handOverImage(bytes, mime, base) {

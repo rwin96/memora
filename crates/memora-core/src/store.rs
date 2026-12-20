@@ -909,6 +909,12 @@ pub fn extension_for(mime: &str) -> &'static str {
         "image/gif" => "gif",
         "image/bmp" => "bmp",
         "image/tiff" => "tiff",
+        "image/svg+xml" => "svg",
+        "image/avif" => "avif",
+        "image/heic" => "heic",
+        "image/heif" => "heif",
+        "image/jxl" => "jxl",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "ico",
         _ => "img",
     }
 }

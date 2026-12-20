@@ -357,6 +357,10 @@ impl Stage {
                     .mime_type
                     .strip_prefix("image/")
                     .unwrap_or(&meta.mime_type)
+                    .trim_start_matches("x-")
+                    .trim_start_matches("vnd.microsoft.")
+                    .trim_end_matches("+xml")
+                    .replace("icon", "ico")
                     .to_uppercase();
                 match (meta.width, meta.height) {
                     (Some(w), Some(h)) => format!(

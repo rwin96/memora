@@ -156,8 +156,8 @@ impl X11Clipboard {
             .or_else(|| mimes.iter().find(|m| m.starts_with("image/")).cloned());
 
         let clipboard = self.clipboard.clone();
-        if has_text {
-            glib::spawn_future_local(async move {
+        glib::spawn_future_local(async move {
+            if has_text {
                 let text = match clipboard.read_text_future().await {
                     Ok(Some(t)) => t.to_string(),
                     _ => return,
@@ -165,38 +165,39 @@ impl X11Clipboard {
                 if self.seq.get() != seq || text.is_empty() {
                     return;
                 }
-                if text.len() > MAX_TEXT_BYTES {
-                    on_event(BridgeEvent::TooLarge {
-                        size: text.len() as u64,
+                // "Copy image" in browsers also offers the image's address as
+                // text: the picture is what the user meant.
+                let image_wanted = image_mime.is_some() && is_image_reference(&text);
+                if !image_wanted {
+                    return on_event(if text.len() > MAX_TEXT_BYTES {
+                        BridgeEvent::TooLarge {
+                            size: text.len() as u64,
+                        }
+                    } else {
+                        BridgeEvent::Text { text, source_app }
                     });
-                } else {
-                    on_event(BridgeEvent::Text { text, source_app });
                 }
+            }
+            let Some(mime) = image_mime else { return };
+            let Ok((stream, _)) = clipboard
+                .read_future(&[mime.as_str()], glib::Priority::DEFAULT)
+                .await
+            else {
+                return;
+            };
+            let bytes = match read_limited(&stream, MAX_IMAGE_BYTES).await {
+                Ok(b) => b,
+                Err(size) => return on_event(BridgeEvent::TooLarge { size: size as u64 }),
+            };
+            if self.seq.get() != seq || bytes.is_empty() {
+                return;
+            }
+            on_event(BridgeEvent::ImageData {
+                bytes,
+                mime_type: mime,
+                source_app,
             });
-        } else if let Some(mime) = image_mime {
-            glib::spawn_future_local(async move {
-                let Ok((stream, _)) = clipboard
-                    .read_future(&[mime.as_str()], glib::Priority::DEFAULT)
-                    .await
-                else {
-                    return;
-                };
-                let bytes = match read_limited(&stream, MAX_IMAGE_BYTES).await {
-                    Ok(b) => b,
-                    Err(size) => {
-                        return on_event(BridgeEvent::TooLarge { size: size as u64 });
-                    }
-                };
-                if self.seq.get() != seq || bytes.is_empty() {
-                    return;
-                }
-                on_event(BridgeEvent::ImageData {
-                    bytes,
-                    mime_type: mime,
-                    source_app,
-                });
-            });
-        }
+        });
         // Other formats (file lists without text, rich-only data) are out of scope.
     }
 
@@ -262,6 +263,17 @@ impl X11Clipboard {
     }
 }
 
+/// A single link or path, as browsers put next to a copied image (never
+/// ordinary text, which keeps priority, e.g. spreadsheet cells + bitmap).
+pub fn is_image_reference(text: &str) -> bool {
+    let t = text.trim();
+    !t.is_empty()
+        && !t.chars().any(char::is_whitespace)
+        && ["http://", "https://", "data:image/", "file://", "/"]
+            .iter()
+            .any(|p| t.starts_with(p))
+}
+
 /// Reads a stream fully; `Err(size)` once it exceeds `limit` bytes.
 async fn read_limited(stream: &gio::InputStream, limit: usize) -> Result<Vec<u8>, usize> {
     let mut out = Vec::new();
@@ -315,5 +327,20 @@ fn app_id_for(instance: &str, class: &str) -> String {
         instance.to_string()
     } else {
         class.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_image_reference;
+
+    #[test]
+    fn image_references() {
+        assert!(is_image_reference("https://example.com/a/cat.png?x=1"));
+        assert!(is_image_reference("data:image/png;base64,iVBOR"));
+        assert!(is_image_reference("/home/u/a.png\n"));
+        assert!(!is_image_reference("A1\tB1\n"));
+        assert!(!is_image_reference("a cat picture"));
+        assert!(!is_image_reference("https://a.com see this"));
     }
 }

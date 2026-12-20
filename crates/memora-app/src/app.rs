@@ -482,29 +482,19 @@ impl Memora {
                     return;
                 }
                 let skip_secrets = settings.skip_secrets;
-                let chars = text.chars().count();
+                // A file manager copied an image file: save the picture.
+                if let Some((path, mime)) = images::image_path_in(&text) {
+                    glib::spawn_future_local(async move {
+                        match gio::spawn_blocking(move || images::load_file(&path, mime)).await {
+                            Ok(Some(image)) => self.store_image(image, source_app).await,
+                            // Gone, too big or undecodable: keep the path as text.
+                            _ => self.store_text(text, source_app, skip_secrets).await,
+                        }
+                    });
+                    return;
+                }
                 glib::spawn_future_local(async move {
-                    let res = self
-                        .db()
-                        .run(move |store| {
-                            if skip_secrets {
-                                if let Some(kind) = secrets::detect(&text) {
-                                    return Ok(Err(kind));
-                                }
-                            }
-                            store.insert_text(&text, &source_app, now_ms()).map(Ok)
-                        })
-                        .await;
-                    match res {
-                        Ok(Err(kind)) => {
-                            eprintln!("[memora] skipped text that looks like a {kind}")
-                        }
-                        Ok(Ok(outcome)) => {
-                            eprintln!("[memora] captured text ({chars} chars)");
-                            self.after_insert(Ok(outcome));
-                        }
-                        Err(e) => self.after_insert(Err(e)),
-                    }
+                    self.store_text(text, source_app, skip_secrets).await
                 });
             }
             BridgeEvent::Image {
@@ -520,21 +510,11 @@ impl Memora {
                     let prepared =
                         gio::spawn_blocking(move || images::prepare(Path::new(&path), &mime_type))
                             .await;
-                    let image = match prepared {
-                        Ok(Ok(image)) => image,
-                        Ok(Err(e)) => return eprintln!("[memora] image capture failed: {e}"),
-                        Err(_) => return eprintln!("[memora] image capture worker panicked"),
-                    };
-                    eprintln!(
-                        "[memora] captured image ({} bytes, {})",
-                        image.bytes.len(),
-                        image.mime_type
-                    );
-                    let res = self
-                        .db()
-                        .run(move |s| s.insert_image(&image, &source_app, now_ms()))
-                        .await;
-                    self.after_insert(res);
+                    match prepared {
+                        Ok(Ok(image)) => self.store_image(image, source_app).await,
+                        Ok(Err(e)) => eprintln!("[memora] image capture failed: {e}"),
+                        Err(_) => eprintln!("[memora] image capture worker panicked"),
+                    }
                 });
             }
             BridgeEvent::ImageData {
@@ -546,21 +526,12 @@ impl Memora {
                     return;
                 }
                 glib::spawn_future_local(async move {
-                    let Ok(image) =
-                        gio::spawn_blocking(move || images::prepare_bytes(bytes, &mime_type)).await
-                    else {
-                        return eprintln!("[memora] image capture worker panicked");
-                    };
-                    eprintln!(
-                        "[memora] captured image ({} bytes, {})",
-                        image.bytes.len(),
-                        image.mime_type
-                    );
-                    let res = self
-                        .db()
-                        .run(move |s| s.insert_image(&image, &source_app, now_ms()))
-                        .await;
-                    self.after_insert(res);
+                    match gio::spawn_blocking(move || images::prepare_bytes(bytes, &mime_type))
+                        .await
+                    {
+                        Ok(image) => self.store_image(image, source_app).await,
+                        Err(_) => eprintln!("[memora] image capture worker panicked"),
+                    }
                 });
             }
             BridgeEvent::Sensitive { source_app } => {
@@ -575,6 +546,42 @@ impl Memora {
                 );
             }
         }
+    }
+
+    async fn store_text(self: Rc<Self>, text: String, source_app: String, skip_secrets: bool) {
+        let chars = text.chars().count();
+        let res = self
+            .db()
+            .run(move |store| {
+                if skip_secrets {
+                    if let Some(kind) = secrets::detect(&text) {
+                        return Ok(Err(kind));
+                    }
+                }
+                store.insert_text(&text, &source_app, now_ms()).map(Ok)
+            })
+            .await;
+        match res {
+            Ok(Err(kind)) => eprintln!("[memora] skipped text that looks like a {kind}"),
+            Ok(Ok(outcome)) => {
+                eprintln!("[memora] captured text ({chars} chars)");
+                self.after_insert(Ok(outcome));
+            }
+            Err(e) => self.after_insert(Err(e)),
+        }
+    }
+
+    async fn store_image(self: Rc<Self>, image: memora_core::NewImage, source_app: String) {
+        eprintln!(
+            "[memora] captured image ({} bytes, {})",
+            image.bytes.len(),
+            image.mime_type
+        );
+        let res = self
+            .db()
+            .run(move |s| s.insert_image(&image, &source_app, now_ms()))
+            .await;
+        self.after_insert(res);
     }
 
     fn after_insert(self: &Rc<Self>, res: Result<InsertOutcome, StoreError>) {
