@@ -245,26 +245,6 @@ first_row() {  # centre of the popup's first row, in screen coordinates
   RX=$((X + 175)) RY=$((Y + 127))
 }
 
-printf 'https://example.org/memora?q=1&lang=fa' | xclip -selection clipboard
-newest_is 'https://example.org/memora?q=1&lang=fa'
-open_popup
-import -window root "$MEMORA_SHOTS/x11-links-popup.png"
-xdotool key ctrl+Return
-wait_for '[[ -z $(popup) ]]'
-check "Ctrl+Enter on a link closes the popup" [ -z "$(popup)" ]
-wait_for '[[ -s $OPENED ]]'
-check "…and opens it in the default browser" grep -qxF 'https://example.org/memora?q=1&lang=fa' "$OPENED"
-
-printf 'www.example.net/page' | xclip -selection clipboard
-newest_is 'www.example.net/page'
-open_popup
-first_row
-xdotool mousemove "$RX" "$RY" keydown ctrl click 1 keyup ctrl
-wait_for '[[ -z $(popup) ]]'
-wait_for 'grep -q example.net "$OPENED"'
-check "Ctrl+click on a link opens it (www. gets https://)" grep -qxF 'https://www.example.net/page' "$OPENED"
-check "…without copying it again" [ "$(clip)" = 'www.example.net/page' ]
-
 printf 'https://example.com/preview-click' | xclip -selection clipboard
 newest_is 'https://example.com/preview-click'
 open_popup
@@ -273,40 +253,39 @@ xdotool mousemove $((X + 400)) $((Y + 288)); sleep 0.4
 import -window root "$MEMORA_SHOTS/x11-links-preview-hover.png"
 xdotool click 1
 wait_for 'grep -q preview-click "$OPENED"'
-check "clicking the blue link in the preview opens it" grep -qxF 'https://example.com/preview-click' "$OPENED"
+check "clicking the blue link in the preview opens it in the browser" grep -qxF 'https://example.com/preview-click' "$OPENED"
 wait_for '[[ -z $(popup) ]]'
 check "…and closes the popup" [ -z "$(popup)" ]
 
-printf 'https://example.com/from-menu' | xclip -selection clipboard
-newest_is 'https://example.com/from-menu'
+printf 'www.example.net/page' | xclip -selection clipboard
+newest_is 'www.example.net/page'
+open_popup
+eval "$(xdotool getwindowgeometry --shell "$(popup)")"
+xdotool mousemove $((X + 400)) $((Y + 288)) click 1
+wait_for 'grep -q example.net "$OPENED"'
+check "www. links open as https://www." grep -qxF 'https://www.example.net/page' "$OPENED"
+wait_for '[[ -z $(popup) ]]'
+
+LINES_BEFORE=$(wc -l <"$OPENED")
+open_popup
+xdotool key ctrl+Return
+wait_for '[[ -z $(popup) ]]'
+sleep 0.8
+check "Ctrl+Enter on a link only copies it (no shortcut to open)" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
+open_popup
+first_row
+xdotool mousemove "$RX" "$RY" keydown ctrl click 1 keyup ctrl
+wait_for '[[ -z $(popup) ]]'
+sleep 0.8
+check "Ctrl+click on a link in the list only copies it" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
 open_popup
 first_row
 xdotool mousemove "$RX" "$RY"; sleep 0.3; xdotool click 3; sleep 0.6
 import -window root "$MEMORA_SHOTS/x11-links-menu.png"
-xdotool mousemove "$RX" $((RY + 55)) click 1  # "Open Link", under "Copy"
-wait_for 'grep -q from-menu "$OPENED"'
-check "right-click menu → Open Link" grep -qxF 'https://example.com/from-menu' "$OPENED"
-wait_for '[[ -z $(popup) ]]'
-
-printf 'just some words' | xclip -selection clipboard
-newest_is 'just some words'
-printf 'https://example.com/not-this' | xclip -selection clipboard
-newest_is 'https://example.com/not-this'
-LINES_BEFORE=$(wc -l <"$OPENED")
-open_popup
-xdotool key Down ctrl+Return
-wait_for '[[ -z $(popup) ]]'
-wait_for '[[ "$(clip)" = "just some words" ]]'
-check "Ctrl+Enter on plain text still just copies it" [ "$(clip)" = 'just some words' ]
+xdotool mousemove "$RX" $((RY + 55)) click 1  # the entry under "Copy": Edit…
 sleep 0.8
-check "…and opens nothing" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
-N=$(entries)
-open_popup
-first_row  # copying the text moved it to the top: the link is the 2nd row
-xdotool mousemove "$RX" $((RY + 44)) click 1
-wait_for '[[ -z $(popup) ]]'
-check "a plain click on a link still copies it" wait_for '[[ "$(clip)" = "https://example.com/not-this" ]]'
-check "…and opens nothing" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
+check "the item menu has no Open Link entry" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
+xdotool key Escape Escape; wait_for '[[ -z $(popup) ]]'
 
 echo "-- paste after choosing"
 TGT="$MEMORA_WORK/target.json"

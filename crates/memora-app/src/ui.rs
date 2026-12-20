@@ -110,9 +110,6 @@ pub fn item_menu(item: &ClipSummary) -> gio::Menu {
         m.append_item(&it);
     };
     entry(&menu, "_Copy", "item.copy");
-    if item.flavor == memora_core::Flavor::Link {
-        entry(&menu, "_Open Link", "item.open-link");
-    }
     match item.kind {
         ContentKind::Text => entry(&menu, "_Edit…", "item.edit"),
         ContentKind::Image => entry(&menu, "_Preview…", "item.preview"),
@@ -170,8 +167,6 @@ pub fn add_context_click(
     item: impl Fn() -> Option<ClipSummary> + 'static,
     on_open: impl Fn() + 'static,
 ) {
-    let item: Rc<dyn Fn() -> Option<ClipSummary>> = Rc::new(item);
-    let item_for_link = item.clone();
     let click = gtk::GestureClick::builder().button(3).build();
     let (row_w, host_w) = (row.as_ref().clone(), host.as_ref().clone());
     click.connect_pressed(move |gesture, _, x, y| {
@@ -182,26 +177,6 @@ pub fn add_context_click(
             .compute_point(&host_w, &gtk::graphene::Point::new(x as f32, y as f32))
             .map(|p| gtk::graphene::Rect::new(p.x(), p.y(), 1.0, 1.0));
         popup_item_menu(&host_w, &item, point);
-    });
-    row.add_controller(click);
-    add_link_click(row, item_for_link);
-}
-
-/// Ctrl+click on a link item opens it in the browser (through the
-/// `item.open-link` action, found up the widget tree).
-fn add_link_click(row: &impl IsA<gtk::Widget>, item: Rc<dyn Fn() -> Option<ClipSummary>>) {
-    let click = gtk::GestureClick::builder().button(1).build();
-    let row_w = row.as_ref().clone();
-    click.connect_pressed(move |gesture, _, _, _| {
-        let ctrl = gesture
-            .current_event_state()
-            .contains(gtk::gdk::ModifierType::CONTROL_MASK);
-        let Some(item) = item().filter(|i| ctrl && i.flavor == memora_core::Flavor::Link) else {
-            return;
-        };
-        // Claimed: the list neither selects nor copies the row.
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        let _ = row_w.activate_action("item.open-link", Some(&item.id.to_variant()));
     });
     row.add_controller(click);
 }

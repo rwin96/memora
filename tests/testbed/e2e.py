@@ -119,6 +119,25 @@ class Keyboard:
         self._key(KS["super"], False)
         time.sleep(0.4)
 
+    def _rd(self, method, params):
+        call("org.gnome.Mutter.RemoteDesktop", self.path, "org.gnome.Mutter.RemoteDesktop.Session",
+             method, params)
+
+    def click_at(self, x, y):
+        """Left click at (x, y): the pointer goes to the top-left corner (a
+        big move clamps there; hot corners are off), then over in small steps,
+        which pointer acceleration leaves as they are."""
+        self._rd("NotifyPointerMotionRelative", GLib.Variant("(dd)", (-10000.0, -10000.0)))
+        time.sleep(0.1)
+        dx, dy = float(x), float(y)
+        steps = int(max(dx, dy) // 10) + 1
+        for _ in range(steps):
+            self._rd("NotifyPointerMotionRelative", GLib.Variant("(dd)", (dx / steps, dy / steps)))
+        time.sleep(0.4)
+        self._rd("NotifyPointerButton", GLib.Variant("(ib)", (0x110, True)))  # BTN_LEFT
+        self._rd("NotifyPointerButton", GLib.Variant("(ib)", (0x110, False)))
+        time.sleep(0.05)
+
     def combo(self, *names):
         syms = [KS[n] if n in KS else ord(n) for n in names]
         for s in syms:
@@ -165,6 +184,9 @@ def setup():
         subprocess.run(["gsettings", "set", "org.gnome.shell", k, v], check=True)
     subprocess.run(["gsettings", "set", "org.gnome.desktop.input-sources", "sources",
                     "[('xkb', 'us'), ('xkb', 'ir')]"], check=True)
+    # The tests' virtual pointer must not open the overview at the top-left.
+    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "enable-hot-corners",
+                    "false"], check=True)
     # Stock GNOME default (Ubuntu ships true): placement must come from the bridge.
     subprocess.run(["gsettings", "set", "org.gnome.mutter", "center-new-windows", "false"], check=True)
 
@@ -435,10 +457,13 @@ def run():
     link = "https://example.org/memora?lang=fa"
     copy_text(kb, link)
     wait(lambda: entry_texts()[0] == link, 5, "link captured")
-    open_popup(kb)
-    kb.combo("ctrl", "ret")
+    _ms, st = open_popup(kb)
+    r = next(w for w in st["windows"] if w["title"] == "Memora")["rect"]
+    time.sleep(0.4)
+    kb.click_at(r["x"] + 420, r["y"] + 288)  # the blue link in the preview
     wait(lambda: link in opened(), 5, "browser asked to open the link")
-    check("Ctrl+Enter opens the link in the default browser", opened() == [link], repr(opened()))
+    check("clicking the blue link in the preview opens it in the browser",
+          opened() == [link], repr(opened()))
     wait(lambda: focus_title() != "Memora", 5, "popup closed")
     check("…and closes the popup", focus_title() != "Memora", focus_title())
     open_popup(kb)
