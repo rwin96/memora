@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
-use memora_core::{Clip, ClipId, ClipSummary, Filter, Query, text};
+use memora_core::{Clip, ClipId, ClipSummary, Filter, Flavor, Query, text};
 
 use crate::stage::{EditResult, Stage};
 use crate::ui::{self, AppNames, Command, OnCommand};
@@ -691,6 +691,11 @@ impl Popup {
             gdk::Key::Up => self.move_selection(-1),
             gdk::Key::Page_Down => self.move_selection(5),
             gdk::Key::Page_Up => self.move_selection(-5),
+            gdk::Key::Return | gdk::Key::KP_Enter
+                if ctrl && self.selected().is_some_and(|i| i.flavor == Flavor::Link) =>
+            {
+                on_selected(&|i| Command::OpenLink(i.id))
+            }
             gdk::Key::Return | gdk::Key::KP_Enter => {
                 if self.results_current() {
                     on_selected(&|i| Command::Copy(i.id));

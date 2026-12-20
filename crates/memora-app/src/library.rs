@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
-use memora_core::{Clip, ClipSummary, ContentKind, Filter, Query, text};
+use memora_core::{Clip, ClipSummary, ContentKind, Filter, Flavor, Query, text};
 
 use crate::stage::{EditResult, Stage};
 use crate::ui::{self, AppNames, Command, OnCommand};
@@ -679,6 +679,11 @@ impl Library {
                     self.pending_enter.set(true);
                     self.request();
                 }
+            }
+            gdk::Key::Return | gdk::Key::KP_Enter
+                if ctrl && self.selected().is_some_and(|i| i.flavor == Flavor::Link) =>
+            {
+                on_selected(&|i| Command::OpenLink(i.id))
             }
             gdk::Key::e if ctrl => self.begin_edit(),
             gdk::Key::p if ctrl => on_selected(&|i| Command::SetPinned(i.id, !i.pinned)),

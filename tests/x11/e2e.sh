@@ -222,6 +222,80 @@ wait_for "[[ \$(entries) -gt $N ]]"
 check "spreadsheet cells (text + bitmap) stay text" [ "$(newest kind)" = text ]
 wait $OFFER
 
+echo "-- open links"
+# A fake default browser that records what it is asked to open.
+OPENED="$MEMORA_WORK/opened.txt"; : >"$OPENED"
+mkdir -p "$XDG_DATA_HOME/applications"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s"\n' "$OPENED" >"$MEMORA_WORK/browser.sh"
+chmod +x "$MEMORA_WORK/browser.sh"
+cat >"$XDG_DATA_HOME/applications/test-browser.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Test Browser
+Exec=$MEMORA_WORK/browser.sh %u
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
+NoDisplay=true
+EOF
+printf '[Default Applications]\nx-scheme-handler/http=test-browser.desktop\nx-scheme-handler/https=test-browser.desktop\n' \
+  >"$XDG_CONFIG_HOME/mimeapps.list"
+newest_is() { wait_for "[[ \"\$(jq_ \"s['entries'][0]['text']\")\" = '$1' ]]"; }
+open_popup() { "$BIN" --toggle; wait_for '[[ -n $(popup) ]]'; sleep 0.4; }
+first_row() {  # centre of the popup's first row, in screen coordinates
+  eval "$(xdotool getwindowgeometry --shell "$(popup)")"
+  RX=$((X + 175)) RY=$((Y + 127))
+}
+
+printf 'https://example.org/memora?q=1&lang=fa' | xclip -selection clipboard
+newest_is 'https://example.org/memora?q=1&lang=fa'
+open_popup
+import -window root "$MEMORA_SHOTS/x11-links-popup.png"
+xdotool key ctrl+Return
+wait_for '[[ -z $(popup) ]]'
+check "Ctrl+Enter on a link closes the popup" [ -z "$(popup)" ]
+wait_for '[[ -s $OPENED ]]'
+check "…and opens it in the default browser" grep -qxF 'https://example.org/memora?q=1&lang=fa' "$OPENED"
+
+printf 'www.example.net/page' | xclip -selection clipboard
+newest_is 'www.example.net/page'
+open_popup
+first_row
+xdotool mousemove "$RX" "$RY" keydown ctrl click 1 keyup ctrl
+wait_for '[[ -z $(popup) ]]'
+wait_for 'grep -q example.net "$OPENED"'
+check "Ctrl+click on a link opens it (www. gets https://)" grep -qxF 'https://www.example.net/page' "$OPENED"
+check "…without copying it again" [ "$(clip)" = 'www.example.net/page' ]
+
+printf 'https://example.com/from-menu' | xclip -selection clipboard
+newest_is 'https://example.com/from-menu'
+open_popup
+first_row
+xdotool mousemove "$RX" "$RY" click 3; sleep 0.6
+import -window root "$MEMORA_SHOTS/x11-links-menu.png"
+xdotool mousemove "$RX" $((RY + 55)) click 1  # "Open Link", under "Copy"
+wait_for 'grep -q from-menu "$OPENED"'
+check "right-click menu → Open Link" grep -qxF 'https://example.com/from-menu' "$OPENED"
+wait_for '[[ -z $(popup) ]]'
+
+printf 'just some words' | xclip -selection clipboard
+newest_is 'just some words'
+printf 'https://example.com/not-this' | xclip -selection clipboard
+newest_is 'https://example.com/not-this'
+LINES_BEFORE=$(wc -l <"$OPENED")
+open_popup
+xdotool key Down ctrl+Return
+wait_for '[[ -z $(popup) ]]'
+wait_for '[[ "$(clip)" = "just some words" ]]'
+check "Ctrl+Enter on plain text still just copies it" [ "$(clip)" = 'just some words' ]
+sleep 0.8
+check "…and opens nothing" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
+N=$(entries)
+open_popup
+first_row  # copying the text moved it to the top: the link is the 2nd row
+xdotool mousemove "$RX" $((RY + 44)) click 1
+wait_for '[[ -z $(popup) ]]'
+check "a plain click on a link still copies it" wait_for '[[ "$(clip)" = "https://example.com/not-this" ]]'
+check "…and opens nothing" [ "$(wc -l <"$OPENED")" = "$LINES_BEFORE" ]
+
 echo "-- paste after choosing"
 TGT="$MEMORA_WORK/target.json"
 python3 "$ROOT/tests/x11/target.py" "$TGT" & TARGET=$!

@@ -60,6 +60,20 @@ pub fn classify(text: &str) -> Flavor {
     Flavor::Text
 }
 
+/// The address to open for a copied link ("www.…" gets `https://`), or
+/// `None` if the text is not a single link. Only web, FTP and file links.
+pub fn link_url(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) || !is_link(t) {
+        return None;
+    }
+    if t.len() >= 4 && t[..4].eq_ignore_ascii_case("www.") {
+        Some(format!("https://{t}"))
+    } else {
+        Some(t.to_string())
+    }
+}
+
 fn is_link(t: &str) -> bool {
     let lower = t.to_ascii_lowercase();
     let rest = ["https://", "http://", "ftp://", "file://"]
@@ -314,6 +328,27 @@ mod tests {
     #[test]
     fn links_emails_paths() {
         assert_eq!(classify("https://github.com/memora"), Flavor::Link);
+        assert_eq!(
+            link_url("  https://github.com/rwin96/memora\n"),
+            Some("https://github.com/rwin96/memora".into())
+        );
+        assert_eq!(
+            link_url("www.example.com/a?b=1"),
+            Some("https://www.example.com/a?b=1".into())
+        );
+        assert_eq!(
+            link_url("WWW.Example.com"),
+            Some("https://WWW.Example.com".into())
+        );
+        assert_eq!(
+            link_url("https://fa.wikipedia.org/wiki/ایران").as_deref(),
+            Some("https://fa.wikipedia.org/wiki/ایران")
+        );
+        assert_eq!(link_url("see https://example.com"), None);
+        assert_eq!(link_url("https://a.com\nhttps://b.com"), None);
+        assert_eq!(link_url("javascript:alert(1)"), None);
+        assert_eq!(link_url("hello world"), None);
+        assert_eq!(link_url("https://"), None);
         assert_eq!(classify("  www.example.com/a  "), Flavor::Link);
         assert_eq!(classify("see https://x.org for more"), Flavor::Text);
         assert_eq!(classify("ali@example.ir"), Flavor::Email);

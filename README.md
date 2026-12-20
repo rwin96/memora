@@ -18,8 +18,9 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 - **Finds things fast.** Search matches any part of a word, in English and Persian, across up to 5,000 items.
 - **Shows what you copied as it is.** Code gets line numbers and colours, colours get a swatch with HEX/RGB/HSL, links and paths are labelled, images open full size, Persian reads right to left.
 - **Lets you fix it before you paste.** Press → and edit the item right in the preview. Enter saves and copies it.
+- **Opens links.** Ctrl+click a copied link, or select it and press Ctrl+Enter, to open it in your default browser. It's also in the item's right-click menu.
 - **Keeps what matters.** Pin items so they're never removed. Delete with undo.
-- **Private by design.** No account, no sync, no network access, no telemetry. History lives in one private folder on your disk. Passwords and tokens that look like secrets are skipped, and you can exclude apps such as password managers.
+- **Private by design.** No account, no sync, no telemetry. The only network request is a daily check for a new Memora version, which you can turn off. History lives in one private folder on your disk. Passwords and tokens that look like secrets are skipped, and you can exclude apps such as password managers.
 - **Pastes only if you want it to.** By default Memora puts the item on the clipboard and closes; you press Ctrl+V where you want it. Turn on Preferences → General → *Paste after choosing* and it pastes for you into the window you came from (Ctrl+V, or Ctrl+Shift+V in terminals), from the popup and the top-bar menu.
 
 ## Where it runs
@@ -153,6 +154,7 @@ On GNOME, Memora also puts an icon in the **top bar**: click it for your 10 most
 | Type anything | Search, in English or Persian, any part of a word |
 | ↑ ↓, Page Up/Down | Move through the list |
 | Enter | Copy the item and close. Then press Ctrl+V yourself |
+| Ctrl+Enter, Ctrl+click | Open a link in your default browser |
 | Esc | Close without changing the clipboard |
 | → or Ctrl+E | Edit the selected text in the preview. → starts editing once the cursor is at the end of your search text |
 | Tab / Shift+Tab, Alt+1…4 | Switch between All, Text, Images and Pinned |

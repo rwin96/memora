@@ -168,6 +168,21 @@ def setup():
     # Stock GNOME default (Ubuntu ships true): placement must come from the bridge.
     subprocess.run(["gsettings", "set", "org.gnome.mutter", "center-new-windows", "false"], check=True)
 
+    # A fake default browser that records what it is asked to open.
+    apps = os.path.join(os.environ["XDG_DATA_HOME"], "applications")
+    os.makedirs(apps, exist_ok=True)
+    browser = os.path.join(T, "browser.sh")
+    with open(browser, "w") as f:
+        f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" >>"{OPENED}"\n')
+    os.chmod(browser, 0o755)
+    with open(os.path.join(apps, "test-browser.desktop"), "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Test Browser\nNoDisplay=true\n"
+                f"Exec={browser} %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n")
+    os.makedirs(os.environ["XDG_CONFIG_HOME"], exist_ok=True)
+    with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "mimeapps.list"), "w") as f:
+        f.write("[Default Applications]\nx-scheme-handler/http=test-browser.desktop\n"
+                "x-scheme-handler/https=test-browser.desktop\n")
+
     spawn(["gnome-shell", "--headless", "--wayland", "--no-x11", "--wayland-display", WL,
            "--virtual-monitor", "1600x900"], {}, "gnome-shell.log")
     wait(lambda: probe(), 30, "headless GNOME Shell + probe extension")
@@ -177,6 +192,17 @@ def setup():
     spawn([sys.executable, "-I", os.path.join(ROOT, "tests", "testbed", "source_app.py")],
           CLIENT_ENV, "source.log")
     wait(lambda: focus_title() == "Source", 15, "Source window to get focus")
+
+
+OPENED = os.path.join(T, "opened.txt")
+
+
+def opened():
+    try:
+        with open(OPENED) as f:
+            return f.read().split()
+    except FileNotFoundError:
+        return []
 
 
 CLIENT_ENV = {"WAYLAND_DISPLAY": WL, "GDK_BACKEND": "wayland", "GSK_RENDERER": "cairo",
@@ -404,6 +430,22 @@ def run():
     med, worst = statistics.median(samples), max(samples)
     check("warm popup open < 150 ms (keypress → focused, headless/software)", med < 150,
           f"median {med:.0f} ms, max {worst:.0f} ms")
+
+    print("\n== open links ==")
+    link = "https://example.org/memora?lang=fa"
+    copy_text(kb, link)
+    wait(lambda: entry_texts()[0] == link, 5, "link captured")
+    open_popup(kb)
+    kb.combo("ctrl", "ret")
+    wait(lambda: link in opened(), 5, "browser asked to open the link")
+    check("Ctrl+Enter opens the link in the default browser", opened() == [link], repr(opened()))
+    wait(lambda: focus_title() != "Memora", 5, "popup closed")
+    check("…and closes the popup", focus_title() != "Memora", focus_title())
+    open_popup(kb)
+    kb.combo("shift", "Delete")  # put the history back as the next tests expect
+    wait(lambda: entry_texts()[0] != link, 5, "link deleted")
+    kb.combo("esc")
+    wait(lambda: focus_title() == "Source", 5, "close")
 
     print("\n== privacy & robustness ==")
     app_set_state(MEMORA_ID, "capture-paused", GLib.Variant("b", True))

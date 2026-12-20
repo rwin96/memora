@@ -996,6 +996,7 @@ impl Memora {
             Command::Delete(id) => self.delete(from, id),
             Command::Undo => self.undo_delete(),
             Command::Preview(id) => self.preview(from, id),
+            Command::OpenLink(id) => self.open_link(from, id),
             Command::Preferences => preferences::open(&self, self.window(from)),
             Command::ShowLibrary => self.show_library(None),
         }
@@ -1213,6 +1214,44 @@ impl Memora {
             self.show_delete_toast(s);
             self.refresh_views();
             self.dump_state();
+        });
+    }
+
+    /// Opens a link item in the default browser. The popup closes first, so
+    /// the browser comes to the front; the library stays open.
+    fn open_link(self: Rc<Self>, from: Surface, id: ClipId) {
+        glib::spawn_future_local(async move {
+            let Some(clip) = self.get(id).await else {
+                return;
+            };
+            let Some(url) = clip.text.as_deref().and_then(memora_core::flavor::link_url) else {
+                return self.toast(from, adw::Toast::new("This item is not a link"));
+            };
+            let parent = match from {
+                Surface::Popup => {
+                    self.popup().close();
+                    None
+                }
+                Surface::Library => Some(self.library().window().clone()),
+            };
+            // On X11, GTK's launcher announces a startup notification that
+            // can briefly pull focus back when the popup reopens; there the
+            // plain GIO launch is enough. Elsewhere (Wayland) the launcher
+            // passes the activation token the browser needs to come forward.
+            let result = if self.is_x11() {
+                gio::AppInfo::launch_default_for_uri_future(&url, None::<&gio::AppLaunchContext>)
+                    .await
+            } else {
+                gtk::UriLauncher::new(&url)
+                    .launch_future(parent.as_ref())
+                    .await
+            };
+            if let Err(e) = result {
+                if !e.matches(gtk::DialogError::Dismissed) {
+                    eprintln!("[memora] could not open {url}: {e}");
+                    self.notify("Memora could not open the link", &e.to_string());
+                }
+            }
         });
     }
 
