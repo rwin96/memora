@@ -195,7 +195,9 @@ The library uses the same keys. There, Enter copies without closing the window, 
 ## Privacy
 
 - History is stored only in `~/.local/share/memora/`: the folder is readable by you alone, and deleted items are wiped from the database file.
-- Memora never connects to the network. There are no accounts, no sync and no telemetry.
+- Your clipboard never leaves your computer. There are no accounts, no sync and no telemetry.
+- The only network request: when you open the Memora window (never the shortcut popup), at most once a day, Memora asks GitHub for its latest release (`api.github.com/repos/rwin96/memora/releases/latest`). It sends nothing about you. Turn it off in Preferences → Updates → Check for updates.
+- Updating downloads the package from GitHub, checks its SHA-256 and installs it with `apt-get` or `dnf`. The password prompt comes from your desktop (polkit) or, where there is none (e.g. i3), from Memora itself; the password goes straight to `sudo` and is never stored.
 - Text that looks like a password, API key or token is not saved. You can also exclude whole apps, and pause history from the menu.
 - The bridge extension only talks to the Memora app on your own D-Bus session.
 
