@@ -22,5 +22,6 @@ install -m 0644 "$ROOT/data/icons/hicolor/scalable/apps/$APP_ID.svg" "$ICONS/sca
 install -m 0644 "$ROOT/data/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg" "$ICONS/symbolic/apps/"
 touch "$ICONS"  # lets the icon theme notice the new files
 sed "s|^Exec=memora$|Exec=$BIN|" "$ROOT/data/$APP_ID.desktop" > "$APPS/$APP_ID.desktop"
-{ cat "$APPS/$APP_ID.desktop"; echo "X-GNOME-Autostart-enabled=true"; } > "$AUTOSTART/$APP_ID.desktop"
+# Login start is silent (--background): no window, just the clipboard service.
+{ sed "s|^Exec=$BIN$|Exec=$BIN --background|" "$APPS/$APP_ID.desktop"; echo "X-GNOME-Autostart-enabled=true"; } > "$AUTOSTART/$APP_ID.desktop"
 echo "Installed: $APPS/$APP_ID.desktop (starts at login, runs $BIN)"
