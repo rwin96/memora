@@ -261,6 +261,17 @@ impl Memora {
         });
         self.app.add_action(&indicator);
 
+        let paste = self.settings.borrow().paste_on_copy;
+        let weak = Rc::downgrade(self);
+        let paste = gio::SimpleAction::new_stateful("paste-on-copy", None, &paste.to_variant());
+        paste.connect_change_state(move |action, value| {
+            let Some(value) = value else { return };
+            action.set_state(value);
+            let on = value.get::<bool>().unwrap_or(false);
+            with(&weak, |m| m.update_settings(|s| s.paste_on_copy = on));
+        });
+        self.app.add_action(&paste);
+
         let weak = Rc::downgrade(self);
         let prefs = gio::SimpleAction::new("preferences", None);
         prefs.connect_activate(move |_, _| {
@@ -296,7 +307,10 @@ impl Memora {
         let copy_item = gio::SimpleAction::new("copy-item", Some(glib::VariantTy::INT64));
         copy_item.connect_activate(move |_, id| {
             if let Some(id) = id.and_then(|v| v.get::<i64>()) {
-                with(&weak, |m| m.copy(id, None));
+                with(&weak, |m| {
+                    let paste = m.settings.borrow().paste_on_copy;
+                    m.copy(id, None, paste)
+                });
             }
         });
         self.app.add_action(&copy_item);
@@ -664,6 +678,11 @@ impl Memora {
             }
         }
         self.push_settings_to_bridge();
+        if after.paste_on_copy != before.paste_on_copy {
+            if let Some(action) = self.app.lookup_action("paste-on-copy") {
+                action.change_state(&after.paste_on_copy.to_variant());
+            }
+        }
         if after.show_indicator != before.show_indicator {
             if let Some(action) = self.app.lookup_action("show-indicator") {
                 action.change_state(&after.show_indicator.to_variant());
@@ -1006,21 +1025,25 @@ impl Memora {
         }
     }
 
-    /// From the popup: close it and copy (the user pastes next). From the
-    /// library: copy and confirm; the library stays open.
+    /// From the popup: close it and copy (the user pastes next, or Memora
+    /// does with "Paste after choosing"). From the library: copy and
+    /// confirm; the library stays open and never pastes.
     fn copy_from(self: Rc<Self>, from: Surface, id: ClipId) {
         if from == Surface::Popup {
             self.popup().close();
         }
+        let paste = from == Surface::Popup && self.settings.borrow().paste_on_copy;
         self.copy(
             id,
             (from == Surface::Library).then_some("Copied to the clipboard"),
+            paste,
         );
     }
 
     /// Writes an item to the system clipboard (through the bridge) and moves
-    /// it to the top. Never pastes. `confirm` is toasted in the library.
-    fn copy(self: Rc<Self>, id: ClipId, confirm: Option<&'static str>) {
+    /// it to the top. `confirm` is toasted in the library. With `paste`,
+    /// then pastes it into the window that gets focus back.
+    fn copy(self: Rc<Self>, id: ClipId, confirm: Option<&'static str>, paste: bool) {
         glib::spawn_future_local(async move {
             let Some(clip) = self.get(id).await else {
                 return;
@@ -1034,9 +1057,17 @@ impl Memora {
                 );
             }
             let this = self.clone();
+            let (x11_paste, bridge_paste) = (x11.clone(), bridge.clone());
             let done = Box::new(move |res: Result<(), glib::Error>| match res {
                 Err(e) => this.notify("Copy failed", e.message()),
                 Ok(()) => {
+                    if paste {
+                        match (x11_paste, bridge_paste) {
+                            (Some(x), _) => x.paste_into_focused(),
+                            (None, Some(b)) => b.paste(),
+                            _ => {}
+                        }
+                    }
                     if let Some(message) = confirm {
                         this.library().toast(adw::Toast::new(message));
                     }
@@ -1073,7 +1104,8 @@ impl Memora {
                         self.popup().close();
                     }
                     let confirm = (from == Surface::Library).then_some("Saved and copied");
-                    self.copy(id, confirm);
+                    let paste = from == Surface::Popup && self.settings.borrow().paste_on_copy;
+                    self.copy(id, confirm, paste);
                     return;
                 }
                 Ok(outcome) => {

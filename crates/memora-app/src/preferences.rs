@@ -69,6 +69,27 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
     });
     general.add(&autostart_row);
 
+    let paste_row = adw::SwitchRow::builder()
+        .title("Paste after choosing")
+        .subtitle(
+            "Choosing an item in the popup or the top-bar menu also pastes it into the \
+             window you came from (Ctrl+V; Ctrl+Shift+V in terminals)",
+        )
+        .active(settings.paste_on_copy)
+        .build();
+    if m.bridge()
+        .is_some_and(|b| b.is_available() && b.version() < 4)
+    {
+        paste_row.set_subtitle("Log out and back in to update the Memora extension first");
+        paste_row.set_sensitive(false);
+    }
+    let weak = Rc::downgrade(m);
+    paste_row.connect_active_notify(move |row| {
+        let on = row.is_active();
+        with(&weak, |m| m.update_settings(|s| s.paste_on_copy = on));
+    });
+    general.add(&paste_row);
+
     // GNOME only: the bridge draws the icon (i3/X11 has no such panel).
     if !m.is_x11() {
         let indicator_row = adw::SwitchRow::builder()

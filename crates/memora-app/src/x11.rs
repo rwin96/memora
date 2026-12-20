@@ -15,7 +15,10 @@ use gtk::glib::object::Cast;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+use x11rb::protocol::xproto::{
+    AtomEnum, ConnectionExt, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, Window,
+};
+use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use crate::bridge::{BridgeEvent, Done};
@@ -233,6 +236,65 @@ impl X11Clipboard {
         ))
     }
 
+    /// "Paste after choosing": waits (up to a second) until focus has moved
+    /// from Memora back to another window, then presses Ctrl+V there, or
+    /// Ctrl+Shift+V in a terminal, through XTest.
+    pub fn paste_into_focused(self: &Rc<Self>) {
+        let this = self.clone();
+        let start = std::time::Instant::now();
+        let mut seen: Option<(String, String)> = None;
+        glib::timeout_add_local(std::time::Duration::from_millis(25), move || {
+            let class = this.focused_wm_class();
+            let other = class.as_ref().filter(|(i, c)| !is_memora(i, c)).cloned();
+            match other {
+                // Same window on two polls: it has had time to take focus.
+                Some(c) if seen.as_ref() == Some(&c) => {
+                    let terminal = is_terminal(&c.0, &c.1);
+                    if let Err(e) = this.send_paste(terminal) {
+                        eprintln!("[memora] x11: paste failed: {e}");
+                    }
+                    return glib::ControlFlow::Break;
+                }
+                Some(c) => seen = Some(c),
+                None => seen = None,
+            }
+            if start.elapsed() > std::time::Duration::from_secs(1) {
+                eprintln!("[memora] x11: no window took focus; not pasting");
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    fn send_paste(&self, terminal: bool) -> Result<(), String> {
+        let f = self.focus.as_ref().ok_or("no X connection")?;
+        // Keycodes of the first layout: they are physical keys, so the paste
+        // works whatever layout (e.g. Persian) is active.
+        let (ctrl, shift, v) = (
+            keycode_for(&f.conn, 0xffe3).ok_or("no Control_L key")?,
+            keycode_for(&f.conn, 0xffe1).ok_or("no Shift_L key")?,
+            keycode_for(&f.conn, 0x76).ok_or("no V key")?,
+        );
+        let keys: Vec<u8> = if terminal {
+            vec![ctrl, shift, v]
+        } else {
+            vec![ctrl, v]
+        };
+        let fake = |kind: u8, key: u8| {
+            f.conn
+                .xtest_fake_input(kind, key, x11rb::CURRENT_TIME, f.root, 0, 0, 0)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        for k in &keys {
+            fake(KEY_PRESS_EVENT, *k)?;
+        }
+        for k in keys.iter().rev() {
+            fake(KEY_RELEASE_EVENT, *k)?;
+        }
+        f.conn.flush().map_err(|e| e.to_string())
+    }
+
     pub fn set_text(&self, text: &str, done: Done<()>) {
         self.clipboard.set_text(text);
         done(Ok(()));
@@ -274,6 +336,64 @@ pub fn is_image_reference(text: &str) -> bool {
         && ["http://", "https://", "data:image/", "file://", "/"]
             .iter()
             .any(|p| t.starts_with(p))
+}
+
+fn is_memora(instance: &str, class: &str) -> bool {
+    [instance, class]
+        .iter()
+        .any(|s| s.to_ascii_lowercase().contains("memora"))
+}
+
+/// Terminals paste with Ctrl+Shift+V (Ctrl+V is a control character there).
+pub fn is_terminal(instance: &str, class: &str) -> bool {
+    const TERMINALS: &[&str] = &[
+        "terminal",
+        "ptyxis",
+        "console",
+        "kitty",
+        "alacritty",
+        "foot",
+        "wezterm",
+        "ghostty",
+        "xterm",
+        "rxvt",
+        "konsole",
+        "tilix",
+        "terminator",
+        "blackbox",
+        "terminology",
+        "sakura",
+        "guake",
+        "tilda",
+        "yakuake",
+        "contour",
+        "warp",
+        "tabby",
+        "hyper",
+        "cool-retro-term",
+    ];
+    [instance, class].iter().any(|s| {
+        let s = s.to_ascii_lowercase();
+        s == "st" || s == "st-256color" || TERMINALS.iter().any(|t| s.contains(t))
+    })
+}
+
+/// The keycode whose first keysym (no modifier, first layout) is `keysym`,
+/// else any keycode that has it (e.g. when the only layout is Persian).
+fn keycode_for(conn: &RustConnection, keysym: u32) -> Option<u8> {
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let per = usize::from(map.keysyms_per_keycode).max(1);
+    let codes = || map.keysyms.chunks(per);
+    codes()
+        .position(|syms| syms.first() == Some(&keysym))
+        .or_else(|| codes().position(|syms| syms.contains(&keysym)))
+        .map(|i| min + i as u8)
 }
 
 /// Reads a stream fully; `Err(size)` once it exceeds `limit` bytes.
@@ -338,6 +458,19 @@ fn app_id_for(instance: &str, class: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::is_image_reference;
+
+    #[test]
+    fn terminals() {
+        use super::is_terminal;
+        assert!(is_terminal("kitty", "kitty"));
+        assert!(is_terminal("gnome-terminal-server", "Gnome-terminal"));
+        assert!(is_terminal("org.gnome.Ptyxis", "org.gnome.Ptyxis"));
+        assert!(is_terminal("st-256color", "st-256color"));
+        assert!(is_terminal("Alacritty", "Alacritty"));
+        assert!(!is_terminal("mousepad", "Mousepad"));
+        assert!(!is_terminal("google-chrome", "Google-chrome"));
+        assert!(!is_terminal("stremio", "Stremio"));
+    }
 
     #[test]
     fn image_references() {

@@ -375,6 +375,19 @@ impl Bridge {
         );
     }
 
+    /// Bridge v4+: once focus is back on another window, presses Ctrl+V
+    /// there (Ctrl+Shift+V in terminals).
+    pub fn paste(&self) {
+        if self.version() < 4 {
+            return;
+        }
+        self.call("Paste", None, None, |res| {
+            if let Err(e) = res {
+                eprintln!("[memora] bridge: Paste failed: {}", e.message());
+            }
+        });
+    }
+
     pub fn set_text(&self, text: &str, done: Done<()>) {
         self.call(
             "SetClipboardText",

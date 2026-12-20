@@ -43,6 +43,10 @@ pub struct Settings {
     pub check_updates: bool,
     /// GNOME: a Memora icon in the top bar with a menu of recent copies.
     pub show_indicator: bool,
+    /// After choosing an item in the popup or the top-bar menu, paste it
+    /// into the window the user came from (Ctrl+V; Ctrl+Shift+V in
+    /// terminals). Off by default.
+    pub paste_on_copy: bool,
 }
 
 impl Default for Settings {
@@ -54,6 +58,7 @@ impl Default for Settings {
             theme: Theme::System,
             check_updates: true,
             show_indicator: true,
+            paste_on_copy: false,
         }
     }
 }
@@ -82,6 +87,7 @@ impl Settings {
                 .map_or(d.theme, |v| Theme::parse(&v)),
             check_updates: flag("check_updates", d.check_updates)?,
             show_indicator: flag("show_indicator", d.show_indicator)?,
+            paste_on_copy: flag("paste_on_copy", d.paste_on_copy)?,
         })
     }
 
@@ -91,6 +97,7 @@ impl Settings {
         store.set_setting("excluded_apps", &self.excluded_apps.join("\n"))?;
         store.set_setting("check_updates", &self.check_updates.to_string())?;
         store.set_setting("show_indicator", &self.show_indicator.to_string())?;
+        store.set_setting("paste_on_copy", &self.paste_on_copy.to_string())?;
         store.set_setting("theme", self.theme.as_str())
     }
 
