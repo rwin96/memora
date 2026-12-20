@@ -69,6 +69,27 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
     });
     general.add(&autostart_row);
 
+    // GNOME only: the bridge draws the icon (i3/X11 has no such panel).
+    if !m.is_x11() {
+        let indicator_row = adw::SwitchRow::builder()
+            .title("Show icon in the top bar")
+            .subtitle("Click it for your recent copies")
+            .active(settings.show_indicator)
+            .build();
+        if m.bridge()
+            .is_some_and(|b| b.is_available() && b.version() < 4)
+        {
+            indicator_row.set_subtitle("Log out and back in to update the Memora extension first");
+            indicator_row.set_sensitive(false);
+        }
+        let weak = Rc::downgrade(m);
+        indicator_row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            with(&weak, |m| m.update_settings(|s| s.show_indicator = on));
+        });
+        general.add(&indicator_row);
+    }
+
     let themes = [Theme::System, Theme::Light, Theme::Dark];
     let theme_row = adw::ComboRow::builder()
         .title("Appearance")

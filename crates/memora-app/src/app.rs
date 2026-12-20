@@ -12,7 +12,7 @@ use memora_core::{
     StoreError, Theme, secrets,
 };
 
-use crate::bridge::{Bridge, BridgeEvent};
+use crate::bridge::{Bridge, BridgeEvent, IndicatorItem};
 use crate::db::Db;
 use crate::library::Library;
 use crate::popup::Popup;
@@ -22,6 +22,18 @@ use crate::x11::{self, X11Clipboard};
 use crate::{autostart, images, preferences, preview};
 
 pub const APP_ID: &str = "io.github.memora.Memora";
+/// Items listed in the GNOME top-bar menu.
+const INDICATOR_ITEMS: usize = 10;
+
+/// One line, at most 60 characters, for the top-bar menu.
+fn menu_label(preview: &str) -> String {
+    let line = preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = line.chars().take(60).collect();
+    if line.chars().count() > 60 {
+        out.push('…');
+    }
+    out
+}
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -236,6 +248,19 @@ impl Memora {
         });
         self.app.add_action(&pause);
 
+        // GNOME top-bar icon on/off (Preferences, or `gapplication action`).
+        let shown = self.settings.borrow().show_indicator;
+        let weak = Rc::downgrade(self);
+        let indicator =
+            gio::SimpleAction::new_stateful("show-indicator", None, &shown.to_variant());
+        indicator.connect_change_state(move |action, value| {
+            let Some(value) = value else { return };
+            action.set_state(value);
+            let on = value.get::<bool>().unwrap_or(true);
+            with(&weak, |m| m.update_settings(|s| s.show_indicator = on));
+        });
+        self.app.add_action(&indicator);
+
         let weak = Rc::downgrade(self);
         let prefs = gio::SimpleAction::new("preferences", None);
         prefs.connect_activate(move |_, _| {
@@ -265,6 +290,16 @@ impl Memora {
         let clear = gio::SimpleAction::new("clear-history", None);
         clear.connect_activate(move |_, _| with(&weak, |m| m.confirm_clear()));
         self.app.add_action(&clear);
+
+        // From the GNOME top-bar menu: copy the chosen item.
+        let weak = Rc::downgrade(self);
+        let copy_item = gio::SimpleAction::new("copy-item", Some(glib::VariantTy::INT64));
+        copy_item.connect_activate(move |_, id| {
+            if let Some(id) = id.and_then(|v| v.get::<i64>()) {
+                with(&weak, |m| m.copy(id, None));
+            }
+        });
+        self.app.add_action(&copy_item);
 
         let weak = Rc::downgrade(self);
         let install = gio::SimpleAction::new("install-update", None);
@@ -555,6 +590,52 @@ impl Memora {
     fn refresh_views(&self) {
         self.popup().refresh();
         self.library().refresh();
+        self.push_indicator();
+    }
+
+    /// GNOME: shows the top-bar icon with the newest items, or hides it.
+    fn push_indicator(&self) {
+        let Some(bridge) = self
+            .bridge()
+            .filter(|b| b.is_available() && b.version() >= 4)
+        else {
+            return;
+        };
+        if !self.settings.borrow().show_indicator {
+            return bridge.set_indicator(false, &[]);
+        }
+        let db = self.db().clone();
+        glib::spawn_future_local(async move {
+            let query = Query {
+                text: String::new(),
+                filter: Filter::All,
+                limit: INDICATOR_ITEMS,
+            };
+            let Ok(items) = db.run(move |s| s.search(&query, now_ms())).await else {
+                return;
+            };
+            let items: Vec<IndicatorItem> = items
+                .into_iter()
+                .map(|c| IndicatorItem {
+                    id: c.id,
+                    label: match &c.image {
+                        Some(img) => match (img.width, img.height) {
+                            (Some(w), Some(h)) => format!("Image {w} × {h}"),
+                            _ => "Image".into(),
+                        },
+                        None => menu_label(&c.preview),
+                    },
+                    kind: format!("{:?}", c.flavor).to_lowercase(),
+                    thumbnail: c
+                        .image
+                        .as_ref()
+                        .and_then(|i| i.thumbnail.as_ref())
+                        .map(|t| t.to_string_lossy().into_owned()),
+                    pinned: c.pinned,
+                })
+                .collect();
+            bridge.set_indicator(true, &items);
+        });
     }
 
     pub fn bridge(&self) -> Option<Rc<Bridge>> {
@@ -583,6 +664,12 @@ impl Memora {
             }
         }
         self.push_settings_to_bridge();
+        if after.show_indicator != before.show_indicator {
+            if let Some(action) = self.app.lookup_action("show-indicator") {
+                action.change_state(&after.show_indicator.to_variant());
+            }
+            self.push_indicator();
+        }
         self.update_notice();
         let this = self.clone();
         glib::spawn_future_local(async move {
@@ -610,6 +697,7 @@ impl Memora {
     pub fn on_bridge_status(self: Rc<Self>) {
         // A (re)subscribed bridge starts with defaults: send ours again.
         self.push_settings_to_bridge();
+        self.push_indicator();
         if let Some(b) = self.bridge().filter(|b| b.is_available()) {
             self.popup()
                 .set_shortcut_label(&ui::shortcut_label(&b.capabilities().shortcut));

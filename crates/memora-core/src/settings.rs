@@ -41,6 +41,8 @@ pub struct Settings {
     /// Look for a newer release on GitHub (at most daily, only while the
     /// Memora window is open). The only network access Memora makes.
     pub check_updates: bool,
+    /// GNOME: a Memora icon in the top bar with a menu of recent copies.
+    pub show_indicator: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +53,7 @@ impl Default for Settings {
             excluded_apps: Vec::new(),
             theme: Theme::System,
             check_updates: true,
+            show_indicator: true,
         }
     }
 }
@@ -78,6 +81,7 @@ impl Settings {
                 .setting("theme")?
                 .map_or(d.theme, |v| Theme::parse(&v)),
             check_updates: flag("check_updates", d.check_updates)?,
+            show_indicator: flag("show_indicator", d.show_indicator)?,
         })
     }
 
@@ -86,6 +90,7 @@ impl Settings {
         store.set_setting("skip_secrets", &self.skip_secrets.to_string())?;
         store.set_setting("excluded_apps", &self.excluded_apps.join("\n"))?;
         store.set_setting("check_updates", &self.check_updates.to_string())?;
+        store.set_setting("show_indicator", &self.show_indicator.to_string())?;
         store.set_setting("theme", self.theme.as_str())
     }
 

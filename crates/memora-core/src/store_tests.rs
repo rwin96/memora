@@ -427,6 +427,7 @@ fn history_and_settings_survive_reopen() {
         capture_enabled: false,
         skip_secrets: false,
         check_updates: false,
+        show_indicator: false,
         excluded_apps: vec![
             "org.keepassxc.KeePassXC".into(),
             "com.bitwarden.desktop".into(),

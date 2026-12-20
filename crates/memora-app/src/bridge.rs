@@ -80,6 +80,17 @@ pub struct Capabilities {
 
 pub type Done<T> = Box<dyn FnOnce(Result<T, glib::Error>)>;
 
+/// One entry of the top-bar menu (bridge v4).
+#[derive(Debug, Clone)]
+pub struct IndicatorItem {
+    pub id: i64,
+    pub label: String,
+    /// text, link, email, color, path, code or image
+    pub kind: String,
+    pub thumbnail: Option<String>,
+    pub pinned: bool,
+}
+
 pub struct Bridge {
     conn: gio::DBusConnection,
     available: Cell<bool>,
@@ -330,6 +341,37 @@ impl Bridge {
             Some((suspended,).to_variant()),
             None,
             |_| {},
+        );
+    }
+
+    /// Bridge v4+: shows or hides the top-bar icon and fills its menu.
+    pub fn set_indicator(&self, visible: bool, items: &[IndicatorItem]) {
+        if self.version() < 4 {
+            return;
+        }
+        let items: Vec<std::collections::HashMap<String, Variant>> = items
+            .iter()
+            .map(|it| {
+                let mut d = std::collections::HashMap::new();
+                d.insert("id".into(), it.id.to_variant());
+                d.insert("label".into(), it.label.to_variant());
+                d.insert("kind".into(), it.kind.to_variant());
+                d.insert("pinned".into(), it.pinned.to_variant());
+                if let Some(t) = &it.thumbnail {
+                    d.insert("thumbnail".into(), t.to_variant());
+                }
+                d
+            })
+            .collect();
+        self.call(
+            "SetIndicator",
+            Some((visible, items).to_variant()),
+            None,
+            |res| {
+                if let Err(e) = res {
+                    eprintln!("[memora] bridge: SetIndicator failed: {}", e.message());
+                }
+            },
         );
     }
 
