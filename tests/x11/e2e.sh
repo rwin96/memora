@@ -48,7 +48,25 @@ EOF
 i3 -c "$XDG_CONFIG_HOME/i3/config" >"$MEMORA_WORK/i3.log" 2>&1 &
 sleep 1
 
+# A fake GitHub "latest release" (9.9.9) on a local web server, and a fake
+# sudo, so the update test never touches the network or real root access.
+REL="$MEMORA_WORK/release"; mkdir -p "$REL"
+PKG=memora-9.9.9-1.fc45.x86_64.rpm
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+head -c 300000 /dev/urandom >"$REL/$PKG"
+(cd "$REL" && sha256sum "$PKG" >"$PKG.sha256")
+U="http://127.0.0.1:$PORT"
+printf '{"tag_name":"v9.9.9","html_url":"%s/","assets":[{"name":"%s","browser_download_url":"%s/%s"},{"name":"%s.sha256","browser_download_url":"%s/%s.sha256"}]}' \
+  "$U" "$PKG" "$U" "$PKG" "$PKG" "$U" "$PKG" >"$REL/latest.json"
+python3 -m http.server --bind 127.0.0.1 "$PORT" --directory "$REL" >"$MEMORA_WORK/http.log" 2>&1 &
+export MEMORA_TEST_UPDATE_URL="$U/latest.json" MEMORA_TEST_UPDATE_KIND=rpm \
+  MEMORA_TEST_SUDO="$ROOT/tests/x11/fake-sudo.sh" MEMORA_WORK \
+  MEMORA_TEST_RELAUNCH="$MEMORA_WORK/relaunched.sh"
+printf '#!/bin/sh\ntouch "%s/relaunched"\n' "$MEMORA_WORK" >"$MEMORA_WORK/relaunched.sh"
+chmod +x "$MEMORA_WORK/relaunched.sh"
+
 MEMORA_TEST_STATE="$STATE" "$BIN" --background >"$MEMORA_WORK/memora.log" 2>&1 &
+MEMORA_PID=$!
 wait_for '[[ -f $STATE ]]' || { echo "Memora did not start"; cat "$MEMORA_WORK/memora.log"; exit 1; }
 check "backend available" [ "$(jq_ "s['bridge_available']")" = True ]
 check "no warning banner" [ "$(jq_ "s['notice']")" = None ]
@@ -210,6 +228,37 @@ LIB=$(xdotool search --onlyvisible --name 'Clipboard History' | head -1)
 check "launching again opens the library" [ -n "$LIB" ]
 sleep 0.5
 import -window root "$MEMORA_SHOTS/x11-06-library.png"
+
+echo "-- updates"
+checks() { grep -c 'GET /latest.json' "$MEMORA_WORK/http.log"; }
+wait_for '[[ "$(jq_ "s[\"update\"]")" = Available ]]'
+check "opening the library checked once (the popup never does)" [ "$(checks)" = 1 ]
+check "library offers the update (9.9.9 > current)" [ "$(jq_ "s['update']")" = Available ]
+sleep 0.5
+import -window root "$MEMORA_SHOTS/x11-08-update-banner.png"
+gapplication action io.github.memora.Memora preferences; sleep 1
+xdotool key End; sleep 0.3
+for _ in 1 2 3 4 5 6 7 8; do xdotool key Page_Down; done; sleep 0.8
+import -window root "$MEMORA_SHOTS/x11-11-preferences-updates.png"
+xdotool key Escape; sleep 0.6
+gapplication action io.github.memora.Memora install-update
+wait_for "grep -q 'GET /$PKG.sha256' '$MEMORA_WORK/http.log'"
+check "package and checksum downloaded" grep -q "GET /$PKG " "$MEMORA_WORK/http.log"
+sleep 1
+import -window root "$MEMORA_SHOTS/x11-09-password.png"
+xdotool type --delay 30 'wrong-password'; xdotool key Return
+sleep 1.5
+check "wrong password: nothing installed" [ ! -e "$MEMORA_WORK/fake-sudo.log" ]
+import -window root "$MEMORA_SHOTS/x11-10-password-again.png"
+xdotool type --delay 30 'test-password'; xdotool key Return
+wait_for '[[ -e $MEMORA_WORK/fake-sudo.log ]]'
+check "installs with dnf as root after the right password" grep -q "^dnf install -y .*/memora/updates/$PKG\$" "$MEMORA_WORK/fake-sudo.log"
+check "installs exactly the verified download" [ "$(sed -n 2p "$MEMORA_WORK/fake-sudo.log")" = "$(cut -d' ' -f1 "$REL/$PKG.sha256")" ]
+wait_for '! kill -0 $MEMORA_PID 2>/dev/null'
+check "Memora quits to restart into the new version" bash -c "! kill -0 $MEMORA_PID 2>/dev/null"
+wait_for '[[ -e $MEMORA_WORK/relaunched ]]'
+check "…and the new version starts after it exits" [ -e "$MEMORA_WORK/relaunched" ]
+check "password never written to the log" bash -c "! grep -q -e test-password -e wrong-password '$MEMORA_WORK/memora.log'"
 
 echo
 echo "$PASS passed, $FAIL failed  (logs and screenshots: $MEMORA_WORK, $MEMORA_SHOTS)"
