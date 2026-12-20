@@ -152,6 +152,58 @@ xdotool key Return
 wait_for '[[ "$(clip)" = "hello from mousepad edited" ]]'
 check "Enter saves the edit and copies it" [ "$(clip)" = "hello from mousepad edited" ]
 
+echo "-- image files and browser copies"
+# File managers copy a file as its path (Thunar, Nautilus) or file:// URI.
+F="$MEMORA_WORK/files"; mkdir -p "$F/My Pictures"
+magick -size 400x240 gradient:'#8F7BFF'-'#F06CA8' "$F/base.png"
+newest() { jq_ "s['entries'][0]['$1']"; }
+copy_file_as_text() {  # $1 = text to copy; waits for a new entry
+  local n; n=$(entries)
+  printf '%s' "$1" | xclip -selection clipboard
+  wait_for "[[ \$(entries) -gt $n ]]"
+}
+for fmt in png jpg webp gif bmp tiff svg ico jxl avif heic; do
+  file="$F/pic-$fmt.$fmt"
+  case $fmt in
+    svg) printf '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#A496FF"/><circle cx="150" cy="100" r="60" fill="#F06CA8"/></svg>' >"$file" ;;
+    ico) magick "$F/base.png" -resize 64x64 "$file" ;;
+    avif) command -v avifenc >/dev/null && avifenc -q 60 "$F/base.png" "$file" >/dev/null 2>&1 ;;
+    heic) command -v heif-enc >/dev/null && heif-enc -q 60 "$F/base.png" -o "$file" >/dev/null 2>&1 ;;
+    *) magick "$F/base.png" "$file" ;;
+  esac
+  if [[ ! -s "$file" ]]; then echo "  skip $fmt file copy (no encoder installed)"; continue; fi
+  copy_file_as_text "$file"
+  check "$fmt file copied by path → image" [ "$(newest kind)" = image ]
+done
+mv "$F/pic-png.png" "$F/My Pictures/عکس من.png"
+copy_file_as_text "file://$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$F/My Pictures/عکس من.png")"
+check "file:// URI with spaces and Persian name → image" [ "$(newest kind)" = image ]
+"$BIN" --toggle; wait_for '[[ -n $(popup) ]]'
+xdotool key alt+3; sleep 0.8
+import -window root "$MEMORA_SHOTS/x11-07-image-file.png"
+xdotool key Escape; wait_for '[[ -z $(popup) ]]'
+
+copy_file_as_text "$F/missing.png"
+check "path to a missing image stays text" [ "$(newest kind)" = text ]
+printf 'not a picture' >"$F/fake.png"
+copy_file_as_text "$F/fake.png"
+check "undecodable 'image' file stays text" [ "$(newest kind)" = text ]
+copy_file_as_text "$F/pic-gif.gif"$'\n'"$F/pic-bmp.bmp"
+check "several files stay text" [ "$(newest kind)" = text ]
+
+magick -size 320x200 xc:'#33AA77' "$F/web.png"
+N=$(entries)
+python3 "$ROOT/tests/x11/offer.py" --text 'https://example.com/pics/cat.png?w=320' --image "$F/web.png" image/png & OFFER=$!
+wait_for "[[ \$(entries) -gt $N ]]"
+check "browser 'Copy image' (picture + its URL) → image" [ "$(newest kind)" = image ]
+check "…the right picture (320 px)" [ "$(newest width)" = 320 ]
+wait $OFFER
+N=$(entries)
+python3 "$ROOT/tests/x11/offer.py" --text $'Name\tScore\nAli\t20' --image "$F/web.png" image/png & OFFER=$!
+wait_for "[[ \$(entries) -gt $N ]]"
+check "spreadsheet cells (text + bitmap) stay text" [ "$(newest kind)" = text ]
+wait $OFFER
+
 echo "-- library"
 "$BIN" & sleep 1.5
 LIB=$(xdotool search --onlyvisible --name 'Clipboard History' | head -1)
