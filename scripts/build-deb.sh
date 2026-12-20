@@ -59,18 +59,20 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Memora developers <noreply@github.com>
 Installed-Size: $SIZE
-Depends: $LIBS, gnome-shell (>= 50)
+Depends: $LIBS
+Recommends: gnome-shell (>= 50)
 Section: utils
 Priority: optional
 Homepage: https://github.com/rwin96/memora
-Description: Clipboard history for GNOME, kept on your computer
+Description: Clipboard history, kept on your computer
  Memora remembers what you copy (text and images) so you can find it again:
  press Super+Shift+V, search in English or Persian, and press Enter to put
  an item back on the clipboard. Items can be edited, pinned and deleted.
  .
- Everything stays on this computer: no accounts, no sync, no network access.
- Works on GNOME Shell 50 with Wayland, through the bundled
- "Memora Bridge" GNOME Shell extension (turn it on after logging back in).
+ Your clipboard history stays on this computer: no accounts, no sync, no
+ telemetry. Works on GNOME Shell 50/51 with Wayland, through the bundled
+ "Memora Bridge" GNOME Shell extension (log out and back in once after
+ installing), and on X11 window managers such as i3.
 EOF
 
 # Owned by root, whoever builds it.
