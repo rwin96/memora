@@ -28,10 +28,12 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 |---|---|
 | **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. Install the `.deb` below |
 | Other distributions with **GNOME 50 on Wayland** (Fedora, Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
+| **Fedora 45, i3 4.25 on X11** | 🧪 Built from source, passes the headless X11 test suite; real-desktop testing in progress. See [i3 on X11](#i3-on-x11) |
 | GNOME 49 or older | ❌ The bridge extension is only marked for GNOME 50 |
-| GNOME on X11, KDE Plasma, Sway, Hyprland, Cinnamon, XFCE… | ❌ Not supported |
+| Other X11 window managers | Should work like i3 (bind a key to `memora --toggle`). Not tested yet |
+| KDE Plasma, Sway, Hyprland and other Wayland desktops | ❌ Not supported |
 
-Why only GNOME? On Wayland, an ordinary app can't read the clipboard in the background or register a global shortcut. Memora therefore ships a small GNOME Shell extension, **Memora Bridge**, which watches the clipboard, owns the shortcut and passes everything to the app over D-Bus on your machine. Other desktops would need their own bridge.
+Why a bridge on GNOME? On Wayland, an ordinary app can't read the clipboard in the background or register a global shortcut. Memora therefore ships a small GNOME Shell extension, **Memora Bridge**, which watches the clipboard, owns the shortcut and passes everything to the app over D-Bus on your machine. On X11 none of that is needed: Memora watches the clipboard itself, and your window manager owns the shortcut.
 
 ## Install on Ubuntu 26.04
 
@@ -121,6 +123,26 @@ scripts/build-deb.sh   # writes target/release/deb/memora_<version>_<arch>.deb
 ```
 Build on the oldest Ubuntu you want to support: the package requires the library versions found on the build machine.
 
+## i3 on X11
+
+Tested on Fedora 45 with i3 4.25. Memora reads and sets the X11 clipboard itself, so there is no extension to install.
+
+```sh
+sudo dnf install gcc pkgconf-pkg-config gtk4-devel libadwaita-devel
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh     # Rust, in ~/.cargo
+git clone https://github.com/rwin96/memora.git && cd memora
+scripts/install-dev-app.sh    # builds; adds Memora to the app list and starts it at login
+scripts/install-i3.sh         # Super+Shift+V, and a floating, centred popup
+target/release/memora --background &   # start it now (or log in again)
+```
+
+`scripts/install-i3.sh` writes `~/.config/i3/memora.conf` and adds one `include` line to your i3 config (i3 4.20 or newer); change the key there. `scripts/install-i3.sh --uninstall` removes both. "Start at login" uses an XDG autostart entry, which i3 runs through `dex-autostart` (Fedora's i3 config does this by default).
+
+Differences from GNOME:
+- Memora names the source app from the focused window's `WM_CLASS`, matched to its desktop entry.
+- The popup closes when another window takes focus, except while you edit or a dialog is open.
+- Like on any X11 desktop, what an app copied disappears when that app quits, unless you copy it back from Memora.
+
 ## Using Memora
 
 Memora has two windows:
@@ -190,10 +212,11 @@ The library uses the same keys. There, Enter copies without closing the window, 
 ```
 extension/memora-bridge@memora.github.io/  GNOME Shell bridge (clipboard read/write, shortcut, popup placement)
 crates/memora-core/                        Storage, search, retention and privacy rules (plain Rust, no GTK)
-crates/memora-app/                         The app (GTK 4 + libadwaita), binary `memora`
+crates/memora-app/                         The app (GTK 4 + libadwaita), binary `memora`; `x11.rs` is the X11 backend
 data/                                      Desktop entry and icons
 scripts/                                   Install, packaging and session-check scripts
 tests/testbed/                             End-to-end tests and screenshots in a headless GNOME Shell
+tests/x11/                                 End-to-end tests in a headless X server running i3
 assets/screenshots/                        Screenshots used in this README
 ```
 
@@ -202,7 +225,9 @@ cargo test                                                       # unit tests
 cargo clippy --all-targets                                       # lints
 cargo test --release -p memora-core -- --ignored --nocapture     # 5,000-item performance check
 tests/testbed/run-e2e.sh                                         # end-to-end, in a private headless GNOME Shell
+tests/x11/e2e.sh                                                 # end-to-end on X11, in a private Xvfb + i3
 ```
+`tests/x11/e2e.sh` needs `Xvfb`, `i3`, `xclip`, `xdotool`, `mousepad` and ImageMagick (`sudo dnf install xorg-x11-server-Xvfb xdotool xclip mousepad ImageMagick`). It uses its own display, D-Bus session and data folder.
 The end-to-end run needs GNOME Shell 50 and `python3-gi`. It drives a separate headless GNOME Shell with real key presses, so it never touches your own session, settings or clipboard.
 
 ## Licence
