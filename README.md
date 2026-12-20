@@ -26,7 +26,7 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 
 | Environment | Status |
 |---|---|
-| **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. Install the `.deb` below |
+| **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. [Install](#install-or-update) with one command |
 | **Fedora 45, GNOME 51, Wayland** | 🧪 Passes the full headless GNOME test suite; not yet tried on a real Fedora GNOME desktop |
 | Other distributions with **GNOME 50 or 51 on Wayland** (Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
 | **Fedora 45, i3 4.25 on X11** | 🧪 Built from source, passes the headless X11 test suite; real-desktop testing in progress. See [i3 on X11](#i3-on-x11) |
@@ -36,42 +36,32 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 
 Why a bridge on GNOME? On Wayland, an ordinary app can't read the clipboard in the background or register a global shortcut. Memora therefore ships a small GNOME Shell extension, **Memora Bridge**, which watches the clipboard, owns the shortcut and passes everything to the app over D-Bus on your machine. On X11 none of that is needed: Memora watches the clipboard itself, and your window manager owns the shortcut.
 
-## Install on Ubuntu 26.04
+## Install or update
 
-1. Download `memora_0.1.0_amd64.deb` from the [latest release](https://github.com/rwin96/memora/releases/latest).
-2. Install it:
-   ```sh
-   sudo apt install ./memora_0.1.0_amd64.deb
-   ```
-3. **Log out and log back in.** GNOME only discovers new extensions at login.
-4. Turn on the bridge:
-   ```sh
-   gnome-extensions enable memora-bridge@memora.github.io
-   ```
-   (Or open the **Extensions** app and switch on **Memora Bridge**.)
-5. Open **Memora** from the app grid. Copy something, then press **Super+Shift+V**.
+Open a terminal in your desktop session and run:
 
-To start Memora at login, turn on **Start at login** in Preferences (Ctrl+, in Memora). It then starts in the background without opening a window.
-
-Optionally, check the download against the `.sha256` file from the release:
 ```sh
-sha256sum -c memora_0.1.0_amd64.deb.sha256
+curl -fsSL https://github.com/rwin96/memora/releases/latest/download/install.sh | bash
 ```
 
-### Update
-Install the new `.deb` the same way. If the release notes say the bridge changed, log out and back in afterwards.
+It works on **Ubuntu** and **Fedora** (x86_64). The script:
+1. checks your system: GNOME Shell 50 or 51 on Wayland, or an X11 window manager such as i3;
+2. downloads the newest `.deb` or `.rpm` from the [latest release](https://github.com/rwin96/memora/releases/latest) and verifies its SHA-256 checksum;
+3. asks for your password once and installs it with `apt` or `dnf`, or updates an older Memora;
+4. sets it up for you: starts Memora at login, turns on the Memora Bridge extension on GNOME, or binds **Super+Shift+V** on i3.
 
-### Uninstall
-```sh
-gnome-extensions disable memora-bridge@memora.github.io
-sudo apt remove memora
-```
-Your history is kept in case you reinstall. To delete it too:
-```sh
-rm -rf ~/.local/share/memora ~/.config/autostart/io.github.memora.Memora.desktop
-```
+On GNOME, **log out and back in once** after the first install (GNOME only loads new extensions at login). Then copy something and press **Super+Shift+V**.
 
-## Build from source (any distribution with GNOME 50)
+Run the same command again any time to update. Memora also tells you about new versions in its window, and Preferences → Updates can install them.
+
+Options go after `bash -s --`, for example `… | bash -s -- --no-autostart`:
+- `--yes` answers every question with the default;
+- `--no-autostart` doesn't start Memora at login;
+- `--uninstall` removes Memora. Your history is kept in `~/.local/share/memora`; delete that folder to erase it.
+
+You can also download the packages from the release page and install them yourself (`sudo apt install ./memora_*.deb` or `sudo dnf install ./memora-*.rpm`).
+
+## Build from source
 
 You need Rust 1.85 or newer and the GTK 4 (≥ 4.14) and libadwaita (≥ 1.5) development files.
 
@@ -118,26 +108,20 @@ scripts/install-dev-app.sh --uninstall
 gnome-extensions uninstall memora-bridge@memora.github.io
 ```
 
-### Build the Ubuntu package yourself
+### Build the packages yourself
 ```sh
-scripts/build-deb.sh   # writes target/release/deb/memora_<version>_<arch>.deb
+scripts/build-packages.sh   # .deb on Ubuntu 26.04 and .rpm on Fedora 45, in containers → target/packages/
+scripts/build-deb.sh        # or directly on Ubuntu: target/release/deb/
+scripts/build-rpm.sh        # or directly on Fedora: target/release/rpm/
+tests/install/run.sh        # tests install.sh with those packages in clean containers
 ```
 Build on the oldest Ubuntu you want to support: the package requires the library versions found on the build machine.
 
 ## i3 on X11
 
-Tested on Fedora 45 with i3 4.25. Memora reads and sets the X11 clipboard itself, so there is no extension to install.
+Tested on Fedora 45 with i3 4.25. Memora reads and sets the X11 clipboard itself, so there is no extension to install. The installer above sets everything up: it writes `~/.config/i3/memora.conf` (Super+Shift+V, and a floating, centred popup) and adds one `include` line to your i3 config (i3 4.20 or newer); change the key there. "Start at login" uses an XDG autostart entry, which i3 runs through `dex-autostart` (Fedora's i3 config does this by default).
 
-```sh
-sudo dnf install gcc pkgconf-pkg-config gtk4-devel libadwaita-devel
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh     # Rust, in ~/.cargo
-git clone https://github.com/rwin96/memora.git && cd memora
-scripts/install-dev-app.sh    # builds; adds Memora to the app list and starts it at login
-scripts/install-i3.sh         # Super+Shift+V, and a floating, centred popup
-target/release/memora --background &   # start it now (or log in again)
-```
-
-`scripts/install-i3.sh` writes `~/.config/i3/memora.conf` and adds one `include` line to your i3 config (i3 4.20 or newer); change the key there. `scripts/install-i3.sh --uninstall` removes both. "Start at login" uses an XDG autostart entry, which i3 runs through `dex-autostart` (Fedora's i3 config does this by default).
+From a source checkout instead: `scripts/install-dev-app.sh` then `scripts/install-i3.sh` (`--uninstall` removes its i3 setup).
 
 Differences from GNOME:
 - Memora names the source app from the focused window's `WM_CLASS`, matched to its desktop entry.
