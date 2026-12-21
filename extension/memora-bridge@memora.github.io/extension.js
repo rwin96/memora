@@ -476,7 +476,11 @@ export default class MemoraBridgeExtension extends Extension {
 
     _pressPaste(terminal) {
         if (!this._keyboard) {
-            const seat = global.stage.get_context().get_backend().get_default_seat();
+            // GNOME 47+: the stage's context; GNOME 46: the default backend
+            // (removed in GNOME 50).
+            const backend = global.stage.get_context?.()?.get_backend() ??
+                Clutter.get_default_backend();
+            const seat = backend.get_default_seat();
             this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         }
         const keys = terminal ? [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V] : [KEY_LEFTCTRL, KEY_V];
