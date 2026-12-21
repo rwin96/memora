@@ -28,10 +28,13 @@ Press **Super+Shift+V**, type a few letters, press **Enter**. Whatever you copie
 | Environment | Status |
 |---|---|
 | **Ubuntu 26.04, GNOME 50, Wayland** | ✅ Tested. [Install](#install-or-update) with one command |
-| **Fedora 45, GNOME 51, Wayland** | 🧪 Passes the full headless GNOME test suite; not yet tried on a real Fedora GNOME desktop |
-| Other distributions with **GNOME 50 or 51 on Wayland** (Arch, Debian testing, openSUSE Tumbleweed…) | Should work when built from source. Not tested yet |
+| **Ubuntu 24.04 LTS, GNOME 46, Wayland** | 🧪 Passes the full GNOME test suite in a headless Ubuntu 24.04, and the installer works there; not yet tried on a real 24.04 desktop |
+| **Debian 13, GNOME 48, Wayland** | 🧪 Passes the full GNOME test suite in a headless Debian 13, and the installer works there; not yet tried on a real desktop |
+| **Fedora 45, GNOME 51, Wayland** | 🧪 Passes the full headless GNOME test suite, and the installer works there; not yet tried on a real Fedora GNOME desktop |
+| **Fedora 44, GNOME 50, Wayland** | 🧪 The installer works there, and GNOME 50 passes the test suite (on Ubuntu 26.04); not yet tried on a real Fedora 44 desktop |
+| Other distributions with **GNOME 46 to 51 on Wayland** (Arch, openSUSE…) | Should work when built from source: every GNOME version from 46 to 51 passes the test suite |
 | **Fedora 45, i3 4.25 on X11** | 🧪 Built from source, passes the headless X11 test suite; real-desktop testing in progress. See [i3 on X11](#i3-on-x11) |
-| GNOME 49 or older | ❌ The bridge extension is only marked for GNOME 50 |
+| GNOME 45 or older (Ubuntu 22.04…) | ❌ Not supported: the bridge extension needs GNOME 46 or newer |
 | Other X11 window managers | Should work like i3 (bind a key to `memora --toggle`). Not tested yet |
 | KDE Plasma, Sway, Hyprland and other Wayland desktops | ❌ Not supported |
 
@@ -46,7 +49,7 @@ curl -fsSL https://github.com/rwin96/memora/releases/latest/download/install.sh 
 ```
 
 It works on **Ubuntu** and **Fedora** (x86_64). The script:
-1. checks your system: GNOME Shell 50 or 51 on Wayland, or an X11 window manager such as i3;
+1. checks your system: GNOME Shell 46 to 51 on Wayland, or an X11 window manager such as i3;
 2. downloads the newest `.deb` or `.rpm` from the [latest release](https://github.com/rwin96/memora/releases/latest) and verifies its SHA-256 checksum;
 3. asks for your password once and installs it with `apt` or `dnf`, or updates an older Memora;
 4. sets it up for you: starts Memora at login, turns on the Memora Bridge extension on GNOME, or binds **Super+Shift+V** on i3.
@@ -111,12 +114,12 @@ gnome-extensions uninstall memora-bridge@memora.github.io
 
 ### Build the packages yourself
 ```sh
-scripts/build-packages.sh   # .deb on Ubuntu 26.04 and .rpm on Fedora 45, in containers → target/packages/
+scripts/build-packages.sh   # .deb on Ubuntu 24.04 and .rpm on Fedora 44, in containers → target/packages/
 scripts/build-deb.sh        # or directly on Ubuntu: target/release/deb/
 scripts/build-rpm.sh        # or directly on Fedora: target/release/rpm/
 tests/install/run.sh        # tests install.sh with those packages in clean containers
 ```
-Build on the oldest Ubuntu you want to support: the package requires the library versions found on the build machine.
+Each package requires the library versions of the system it was built on, so it is built on the oldest release it supports: the `.deb` from Ubuntu 24.04 also installs on Ubuntu 26.04 and Debian 13, the `.rpm` from Fedora 44 also on Fedora 45.
 
 ## i3 on X11
 
@@ -215,10 +218,11 @@ cargo test                                                       # unit tests
 cargo clippy --all-targets                                       # lints
 cargo test --release -p memora-core -- --ignored --nocapture     # 5,000-item performance check
 tests/testbed/run-e2e.sh                                         # end-to-end, in a private headless GNOME Shell
+tests/testbed/run-matrix.sh [46 … 51]                            # the same on every GNOME version, in containers
 tests/x11/e2e.sh                                                 # end-to-end on X11, in a private Xvfb + i3
 ```
 `tests/x11/e2e.sh` needs `Xvfb`, `i3`, `xclip`, `xdotool`, `mousepad` and ImageMagick (`sudo dnf install xorg-x11-server-Xvfb xdotool xclip mousepad ImageMagick`). It uses its own display, D-Bus session and data folder.
-The end-to-end run needs GNOME Shell 50 and `python3-gi`. It drives a separate headless GNOME Shell with real key presses, so it never touches your own session, settings or clipboard.
+The end-to-end run needs GNOME Shell 46 or newer and `python3-gi`. It drives a separate headless GNOME Shell with real key presses, so it never touches your own session, settings or clipboard. `run-matrix.sh` needs Docker or Podman: it runs that suite on GNOME 46 (Ubuntu 24.04), 47 (Fedora 41), 48 (Debian 13), 49 (Fedora 43), 50 (Ubuntu 26.04) and 51 (Fedora 45), each with Memora built inside the container. GitHub runs it on every push (`.github/workflows/tests.yml`).
 
 ## Licence
 
