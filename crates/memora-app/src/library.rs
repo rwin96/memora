@@ -698,7 +698,7 @@ impl Library {
                 }
             }
             k if alt && !ctrl => {
-                let Some(i) = k.to_unicode().and_then(|c| c.to_digit(10)) else {
+                let Some(i) = k.to_unicode().and_then(ui::digit) else {
                     return glib::Propagation::Proceed;
                 };
                 match self.filter_buttons.get((i as usize).wrapping_sub(1)) {

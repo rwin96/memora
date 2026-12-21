@@ -644,8 +644,15 @@ def run():
           popup_shown() and focus_title() == "Memora")
     kb.combo("esc")
     wait(lambda: focus_title() == "Source", 5, "close after layout switches")
-    if layout() != "us":
-        kb.switch_layout()
+    # Back to English: GNOME 47/48 report a switch late, so wait for it
+    # before deciding whether another switch is needed.
+    for _ in range(3):
+        try:
+            wait(lambda: layout() == "us", 2, "layout settles")
+            break
+        except TimeoutError:
+            kb.switch_layout()
+    check("keyboard is back on the English layout", layout() == "us", layout())
 
     print("\n== Privacy and shortcut control ==")
     n = len(memora()["entries"])

@@ -557,3 +557,24 @@ pub fn when_label(now_ms: i64, then_ms: i64) -> String {
     };
     format!("{day} at {time}")
 }
+
+/// A digit key in any layout: Western, Persian (۴) or Arabic-Indic (٤), so
+/// Alt+number shortcuts work with a Persian keyboard too.
+pub fn digit(c: char) -> Option<u32> {
+    c.to_digit(10).or(match c {
+        '\u{06F0}'..='\u{06F9}' => Some(c as u32 - 0x06F0),
+        '\u{0660}'..='\u{0669}' => Some(c as u32 - 0x0660),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod digit_tests {
+    #[test]
+    fn digits_in_any_layout() {
+        assert_eq!(super::digit('4'), Some(4));
+        assert_eq!(super::digit('۴'), Some(4));
+        assert_eq!(super::digit('٤'), Some(4));
+        assert_eq!(super::digit('a'), None);
+    }
+}
