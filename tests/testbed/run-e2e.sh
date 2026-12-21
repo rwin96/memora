@@ -5,8 +5,11 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --release --manifest-path "$ROOT/Cargo.toml" -p memora-app
-export MEMORA_APP="$ROOT/target/release/memora"
+# MEMORA_SKIP_BUILD=1 with MEMORA_APP: test that binary (run-matrix.sh).
+if [[ -z ${MEMORA_SKIP_BUILD:-} ]]; then
+  cargo build --release --manifest-path "$ROOT/Cargo.toml" -p memora-app
+  export MEMORA_APP="$ROOT/target/release/memora"
+fi
 T=$(mktemp -d "${TMPDIR:-/tmp}/memora-e2e.XXXXXX")
 export XDG_CONFIG_HOME="$T/config" XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/state"
 export MEMORA_TESTBED="$T" MEMORA_ROOT="$ROOT"

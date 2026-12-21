@@ -55,7 +55,13 @@ def wait(pred, timeout=10.0, what="condition"):
         except (GLib.Error, FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
             pass
         time.sleep(0.02)
-    raise TimeoutError(f"timed out waiting for {what}")
+    try:  # what the screen looked like, to tell a slow machine from a bug
+        st = probe()
+        seen = f" (focus: {st['focus'] and st['focus']['title']!r}, windows: " \
+            f"{[w['title'] for w in st['windows']]})"
+    except Exception:  # noqa: BLE001 - diagnostics only
+        seen = ""
+    raise TimeoutError(f"timed out waiting for {what}{seen}")
 
 
 def check(name, ok, detail=""):
@@ -611,10 +617,8 @@ def run():
     wait(lambda: not any(w["title"] == "Memora" for w in probe()["windows"]), 5, "popup to close on focus loss")
     check("clicking another window closes the popup", focus_title() == "Source")
 
-    def layout():
-        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.input-sources", "mru-sources"],
-                             capture_output=True, text=True).stdout
-        return "ir" if out.find("'ir'") != -1 and (out.find("'us'") == -1 or out.find("'ir'") < out.find("'us'")) else "us"
+    def layout():  # the active keyboard layout, as GNOME Shell sees it
+        return probe()["input_source"]
 
     def popup_shown():
         return any(w["title"] == "Memora" for w in probe()["windows"])
@@ -624,6 +628,10 @@ def run():
     kb.combo("ctrl", "e")
     time.sleep(0.6)
     kb.switch_layout()
+    for _ in range(20):  # GNOME 46 records the new layout a moment later
+        if layout() != before:
+            break
+        time.sleep(0.1)
     check("switching keyboard layout while editing keeps the editor and popup open",
           popup_shown() and layout() != before and focus_title() == "Memora",
           f"layout {before} -> {layout()}")
@@ -740,6 +748,7 @@ def run():
     kb.combo("ctrl", "h")
     wait(lambda: focus_title() == LIB, 5, "library from popup")
     check("Ctrl+H in the popup opens the library and closes the popup", not shown("Memora"))
+    time.sleep(0.4)  # a person can't press Esc the instant the window appears
     kb.combo("esc")
     wait(lambda: focus_title() == "Source", 5, "library to close")
 

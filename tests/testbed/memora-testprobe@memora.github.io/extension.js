@@ -7,6 +7,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
 const XML = `<node><interface name="io.github.memora.TestProbe">
   <method name="GetState"><arg type="s" direction="out"/></method>
@@ -57,6 +58,7 @@ export default class Probe extends Extension {
                 rect: this._rect(focus.get_frame_rect())} : null,
             work_area: this._rect(Main.layoutManager.getWorkAreaForMonitor(monitor)),
             overview_visible: Main.overview.visible,
+            input_source: getInputSourceManager().currentSource?.id ?? null,
             clipboard_mimetypes: St.Clipboard.get_default().get_mimetypes(St.ClipboardType.CLIPBOARD),
             windows,
             focus_log: this._focusLog.slice(-20),
