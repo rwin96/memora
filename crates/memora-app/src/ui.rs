@@ -230,19 +230,6 @@ mod tests {
 
 // ---- Memora look ------------------------------------------------------------
 
-/// Loads the app stylesheet once for the display.
-pub fn load_css() {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(include_str!("style.css"));
-    if let Some(display) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
-}
-
 /// Marks `window` as a Memora surface and keeps its `m-dark` class in step
 /// with the app's light/dark style.
 pub fn style_window(window: &impl IsA<gtk::Widget>, class: &str) {
@@ -270,7 +257,7 @@ pub fn is_dark() -> bool {
 
 /// Pango markup with query matches in bold accent colour.
 pub fn accent_markup(preview: &str, query: &str) -> String {
-    let color = if is_dark() { "#C4BAFF" } else { "#5B45E8" };
+    let color = crate::theme::accent();
     let open = format!("<span foreground=\"{color}\" weight=\"bold\">");
     markup_with(preview, query, &open, "</span>")
 }

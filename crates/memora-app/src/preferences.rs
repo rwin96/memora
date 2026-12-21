@@ -111,9 +111,13 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
         general.add(&indicator_row);
     }
 
+    page.add(&general);
+
+    // -- Appearance
+    let appearance = adw::PreferencesGroup::builder().title("Appearance").build();
     let themes = [Theme::System, Theme::Light, Theme::Dark];
     let theme_row = adw::ComboRow::builder()
-        .title("Appearance")
+        .title("Light or dark")
         .model(&gtk::StringList::new(&["Follow System", "Light", "Dark"]))
         .selected(
             themes
@@ -130,8 +134,9 @@ pub fn open(m: &Rc<Memora>, parent: &adw::Window) {
             .unwrap_or_default();
         with(&weak, |m| m.update_settings(|s| s.theme = theme));
     });
-    general.add(&theme_row);
-    page.add(&general);
+    appearance.add(&theme_row);
+    appearance.add(&palette_picker(m, &settings.palette));
+    page.add(&appearance);
 
     // -- History
     let history = adw::PreferencesGroup::builder().title("History").build();
@@ -515,4 +520,57 @@ fn updates_group(m: &Rc<Memora>) -> adw::PreferencesGroup {
     refresh();
     m.on_update_change(refresh);
     group
+}
+
+/// A grid of colour palettes; choosing one restyles Memora at once.
+fn palette_picker(m: &Rc<Memora>, current: &str) -> gtk::FlowBox {
+    let flow = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(true)
+        .min_children_per_line(3)
+        .max_children_per_line(5)
+        .row_spacing(6)
+        .column_spacing(6)
+        .margin_top(12)
+        .build();
+    let current = crate::theme::find(current).id;
+    let mut group: Option<gtk::ToggleButton> = None;
+    for p in crate::theme::PALETTES {
+        let dot = gtk::Box::builder()
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .build();
+        dot.add_css_class("m-swatch-dot");
+        let swatch = gtk::Box::builder().halign(gtk::Align::Center).build();
+        swatch.add_css_class("m-swatch-preview");
+        swatch.add_css_class(&format!("m-swatch-{}", p.id));
+        swatch.append(&dot);
+        dot.set_hexpand(true);
+        let label = gtk::Label::new(Some(p.name));
+        label.add_css_class("caption");
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        content.append(&swatch);
+        content.append(&label);
+        let button = gtk::ToggleButton::builder()
+            .child(&content)
+            .tooltip_text(format!("{} palette", p.name))
+            .active(p.id == current)
+            .build();
+        button.add_css_class("flat");
+        button.add_css_class("m-palette");
+        button.update_property(&[gtk::accessible::Property::Label(p.name)]);
+        if let Some(first) = &group {
+            button.set_group(Some(first));
+        } else {
+            group = Some(button.clone());
+        }
+        let (weak, id) = (Rc::downgrade(m), p.id);
+        button.connect_toggled(move |b| {
+            if b.is_active() {
+                with(&weak, |m| m.update_settings(|s| s.palette = id.to_string()));
+            }
+        });
+        flow.append(&button);
+    }
+    flow
 }

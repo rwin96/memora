@@ -434,6 +434,7 @@ fn history_and_settings_survive_reopen() {
             "com.bitwarden.desktop".into(),
         ],
         theme: Theme::Dark,
+        palette: "ocean".into(),
     };
     settings.save(&s).unwrap();
     drop(s);

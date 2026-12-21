@@ -141,7 +141,7 @@ impl Memora {
         };
         let _ = self.db.set(db);
         apply_theme(settings.theme);
-        ui::load_css();
+        crate::theme::init(&settings.palette);
         // Window and dialog icon: the Memora mark (installed into the hicolor
         // theme by the .deb package or scripts/install-dev-app.sh).
         gtk::Window::set_default_icon_name(APP_ID);
@@ -729,6 +729,9 @@ impl Memora {
         *self.settings.borrow_mut() = after.clone();
         if after.theme != before.theme {
             apply_theme(after.theme);
+        }
+        if after.palette != before.palette {
+            crate::theme::set_palette(&after.palette);
         }
         if after.capture_enabled != before.capture_enabled {
             if let Some(action) = self.app.lookup_action("capture-paused") {

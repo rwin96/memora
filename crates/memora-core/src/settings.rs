@@ -38,6 +38,8 @@ pub struct Settings {
     /// App IDs whose copies are never captured.
     pub excluded_apps: Vec<String>,
     pub theme: Theme,
+    /// Colour palette id (the app knows the list; unknown ids fall back).
+    pub palette: String,
     /// Look for a newer release on GitHub (at most daily, only while the
     /// Memora window is open). The only network access Memora makes.
     pub check_updates: bool,
@@ -56,6 +58,7 @@ impl Default for Settings {
             skip_secrets: true,
             excluded_apps: Vec::new(),
             theme: Theme::System,
+            palette: "violet".into(),
             check_updates: true,
             show_indicator: true,
             paste_on_copy: false,
@@ -85,6 +88,7 @@ impl Settings {
             theme: store
                 .setting("theme")?
                 .map_or(d.theme, |v| Theme::parse(&v)),
+            palette: store.setting("palette")?.unwrap_or(d.palette),
             check_updates: flag("check_updates", d.check_updates)?,
             show_indicator: flag("show_indicator", d.show_indicator)?,
             paste_on_copy: flag("paste_on_copy", d.paste_on_copy)?,
@@ -98,6 +102,7 @@ impl Settings {
         store.set_setting("check_updates", &self.check_updates.to_string())?;
         store.set_setting("show_indicator", &self.show_indicator.to_string())?;
         store.set_setting("paste_on_copy", &self.paste_on_copy.to_string())?;
+        store.set_setting("palette", &self.palette)?;
         store.set_setting("theme", self.theme.as_str())
     }
 

@@ -1,56 +1,23 @@
-/* Memora look. Scoped to windows with the .memora class; .m-dark is toggled
-   from adw::StyleManager so it follows the app's theme setting exactly. */
+/* Memora look. Scoped to windows with the .memora class. The @m_* colours
+   come from the chosen palette (theme.rs), redefined whenever the palette or
+   light/dark changes. Only GTK 4.14 CSS here (no var(), no color-mix()):
+   Ubuntu 24.04 ships GTK 4.14. */
 
 .memora {
-  --m-canvas: #fbfafd;
-  --m-stage: #f3f1f8;
-  --m-raised: #e8e4f5;
-  --m-hover: rgba(28, 26, 36, 0.045);
-  --m-line: rgba(28, 26, 36, 0.08);
-  --m-ink: #1c1a24;
-  --m-muted: #6c687c;
-  --m-faint: #a19db1;
-  --m-accent: #6a55f0;
-  --m-accent-2: #e2589a;
-  --m-text: #7a768b;
-  --m-link: #2f7bea;
-  --m-email: #12a07c;
-  --m-code: #9454e0;
-  --m-path: #d07a1f;
-  --m-image: #e0507e;
   font-family: "Ubuntu Sans", "Vazirmatn", sans-serif;
-}
-
-.memora.m-dark {
-  --m-canvas: #18171f;
-  --m-stage: #1e1d27;
-  --m-raised: #2d2a3c;
-  --m-hover: rgba(255, 255, 255, 0.035);
-  --m-line: rgba(255, 255, 255, 0.07);
-  --m-ink: #edebf3;
-  --m-muted: #9591a6;
-  --m-faint: #5f5b70;
-  --m-accent: #a496ff;
-  --m-accent-2: #ff8fbf;
-  --m-text: #a7a3b8;
-  --m-link: #6cb2ff;
-  --m-email: #4fd6a6;
-  --m-code: #c79bff;
-  --m-path: #ffb65c;
-  --m-image: #ff8fae;
 }
 
 window.memora-popup,
 window.memora-popup > contents {
-  background-color: var(--m-canvas);
-  color: var(--m-ink);
+  background-color: @m_canvas;
+  color: @m_ink;
 }
 
 /* ---- header: search + filter pills ---------------------------------- */
 
 .m-header {
   padding: 10px 14px 10px 18px;
-  border-bottom: 1px solid var(--m-line);
+  border-bottom: 1px solid @m_line;
 }
 
 
@@ -62,16 +29,16 @@ entry.m-search,
   outline: none;
   min-height: 40px;
   font-size: 19px;
-  color: var(--m-ink);
-  caret-color: var(--m-accent);
+  color: @m_ink;
+  caret-color: @m_accent;
 }
 
-.m-search > image:first-child { color: var(--m-accent); -gtk-icon-size: 18px; margin-right: 6px; }
-.m-search > image:last-child { color: var(--m-faint); }
-.m-search > text > placeholder { color: var(--m-faint); }
-.m-search > text > selection { background-color: color-mix(in srgb, var(--m-accent) 30%, transparent); }
+.m-search > image:first-child { color: @m_accent; -gtk-icon-size: 18px; margin-right: 6px; }
+.m-search > image:last-child { color: @m_faint; }
+.m-search > text > placeholder { color: @m_faint; }
+.m-search > text > selection { background-color: alpha(@m_accent, 0.3); }
 
-.m-pills { padding: 3px; border-radius: 10px; background-color: var(--m-hover); }
+.m-pills { padding: 3px; border-radius: 10px; background-color: @m_hover; }
 
 button.m-pill {
   min-height: 26px;
@@ -79,20 +46,20 @@ button.m-pill {
   border-radius: 8px;
   background: none;
   box-shadow: none;
-  color: var(--m-muted);
+  color: @m_muted;
   font-size: 12.5px;
   font-weight: 500;
 }
-button.m-pill:hover { color: var(--m-ink); }
+button.m-pill:hover { color: @m_ink; }
 button.m-pill:checked {
-  background-color: var(--m-canvas);
-  color: var(--m-ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--m-line);
+  background-color: @m_canvas;
+  color: @m_ink;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px @m_line;
 }
 
 /* ---- list -------------------------------------------------------------- */
 
-.m-listpane { border-right: 1px solid var(--m-line); }
+.m-listpane { border-right: 1px solid @m_line; }
 
 list.m-list { background: none; padding: 6px 8px 10px 8px; }
 
@@ -105,25 +72,25 @@ list.m-list > row {
   transition: background-color 120ms ease-out;
   outline: none;
 }
-list.m-list > row:hover { background-color: var(--m-hover); }
-list.m-list > row:selected { background-color: var(--m-raised); }
+list.m-list > row:hover { background-color: @m_hover; }
+list.m-list > row:selected { background-color: @m_raised; }
 
 .m-section {
   margin: 12px 10px 4px 10px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--m-faint);
+  color: @m_faint;
 }
 
-.m-row-title { font-size: 14px; color: var(--m-ink); }
-row:selected .m-row-title { color: var(--m-ink); }
+.m-row-title { font-size: 14px; color: @m_ink; }
+row:selected .m-row-title { color: @m_ink; }
 .m-time {
   font-size: 11.5px;
-  color: var(--m-faint);
+  color: @m_faint;
   font-feature-settings: "tnum";
 }
-row:selected .m-time { color: var(--m-muted); }
-.m-pin { color: var(--m-accent); -gtk-icon-size: 12px; }
+row:selected .m-time { color: @m_muted; }
+.m-pin { color: @m_accent; -gtk-icon-size: 12px; }
 
 /* ---- type tiles -------------------------------------------------------- */
 
@@ -139,75 +106,75 @@ row:selected .m-time { color: var(--m-muted); }
 .m-tile-rtl { font-family: "Vazirmatn", sans-serif; font-size: 12px; }
 .m-tile-rtl.big { font-size: 24px; }
 
-.m-tile-text  { color: var(--m-text);  background-color: color-mix(in srgb, var(--m-text) 16%, transparent); }
-.m-tile-link  { color: var(--m-link);  background-color: color-mix(in srgb, var(--m-link) 16%, transparent); }
-.m-tile-email { color: var(--m-email); background-color: color-mix(in srgb, var(--m-email) 16%, transparent); }
-.m-tile-code  { color: var(--m-code);  background-color: color-mix(in srgb, var(--m-code) 16%, transparent); }
-.m-tile-path  { color: var(--m-path);  background-color: color-mix(in srgb, var(--m-path) 16%, transparent); }
-.m-tile-image { color: var(--m-image); background-color: color-mix(in srgb, var(--m-image) 16%, transparent); }
+.m-tile-text  { color: @m_text;  background-color: alpha(@m_text, 0.16); }
+.m-tile-link  { color: @m_link;  background-color: alpha(@m_link, 0.16); }
+.m-tile-email { color: @m_email; background-color: alpha(@m_email, 0.16); }
+.m-tile-code  { color: @m_code;  background-color: alpha(@m_code, 0.16); }
+.m-tile-path  { color: @m_path;  background-color: alpha(@m_path, 0.16); }
+.m-tile-image { color: @m_image; background-color: alpha(@m_image, 0.16); }
 .m-thumb { border-radius: 8px; }
 .m-thumb.big { border-radius: 14px; }
 
 /* ---- stage (content-aware preview) --------------------------------------- */
 
-.m-stage { background-color: var(--m-stage); }
+.m-stage { background-color: @m_stage; }
 .m-stage-page { padding: 22px 24px 18px 24px; }
 
 .m-hero-text {
   font-size: 15px;
-  color: var(--m-ink);
+  color: @m_ink;
 }
 .m-hero-text.rtl { font-family: "Vazirmatn", "Ubuntu Sans", sans-serif; font-size: 16.5px; }
 
-.m-hero-title { font-size: 22px; font-weight: 700; color: var(--m-ink); }
+.m-hero-title { font-size: 22px; font-weight: 700; color: @m_ink; }
 .m-hero-sub {
   font-family: "Ubuntu Sans Mono", monospace;
   font-size: 13px;
-  color: var(--m-muted);
+  color: @m_muted;
 }
-.m-hero-link { color: var(--m-link); }
+.m-hero-link { color: @m_link; }
 .m-hero-link.m-clickable:hover { text-decoration-line: underline; }
 
 .m-code {
   padding: 14px 16px 14px 6px;
   border-radius: 12px;
-  background-color: var(--m-canvas);
-  box-shadow: 0 0 0 1px var(--m-line);
+  background-color: @m_canvas;
+  box-shadow: 0 0 0 1px @m_line;
 }
 .m-code-text, .m-code-gutter {
   font-family: "Ubuntu Sans Mono", monospace;
   font-size: 13px;
 }
-.m-code-text { color: var(--m-ink); }
-.m-code-gutter { color: var(--m-faint); padding: 0 10px 0 6px; }
+.m-code-text { color: @m_ink; }
+.m-code-gutter { color: @m_faint; padding: 0 10px 0 6px; }
 
 .m-swatch { border-radius: 18px; }
-.m-color-key { font-size: 12px; color: var(--m-faint); min-width: 44px; }
-.m-color-value { font-family: "Ubuntu Sans Mono", monospace; font-size: 15px; color: var(--m-ink); }
+.m-color-key { font-size: 12px; color: @m_faint; min-width: 44px; }
+.m-color-value { font-family: "Ubuntu Sans Mono", monospace; font-size: 15px; color: @m_ink; }
 
 .m-image-frame {
   border-radius: 14px;
-  background-color: var(--m-canvas);
-  box-shadow: 0 0 0 1px var(--m-line);
+  background-color: @m_canvas;
+  box-shadow: 0 0 0 1px @m_line;
   padding: 10px;
 }
 
-.m-meta { border-top: 1px solid var(--m-line); padding-top: 14px; }
-.m-meta-key { font-size: 12px; color: var(--m-faint); min-width: 64px; }
-.m-meta-value { font-size: 12.5px; color: var(--m-muted); }
+.m-meta { border-top: 1px solid @m_line; padding-top: 14px; }
+.m-meta-key { font-size: 12px; color: @m_faint; min-width: 64px; }
+.m-meta-value { font-size: 12.5px; color: @m_muted; }
 
 /* ---- empty states ---------------------------------------------------- */
 
-.m-empty-title { font-size: 20px; font-weight: 700; color: var(--m-ink); }
-.m-empty-body { font-size: 14px; color: var(--m-muted); }
+.m-empty-title { font-size: 20px; font-weight: 700; color: @m_ink; }
+.m-empty-body { font-size: 14px; color: @m_muted; }
 
 /* ---- footer: brand, count, key hints ------------------------------------ */
 
 .m-footer {
   min-height: 42px;
   padding: 0 10px 0 8px;
-  border-top: 1px solid var(--m-line);
-  background-color: var(--m-canvas);
+  border-top: 1px solid @m_line;
+  background-color: @m_canvas;
 }
 
 .m-brand > button {
@@ -215,25 +182,25 @@ row:selected .m-time { color: var(--m-muted); }
   border-radius: 8px;
   background: none;
   box-shadow: none;
-  color: var(--m-muted);
+  color: @m_muted;
   font-size: 12.5px;
   font-weight: 600;
 }
 .m-brand > button:hover,
-.m-brand > button:checked { background-color: var(--m-hover); color: var(--m-ink); }
+.m-brand > button:checked { background-color: @m_hover; color: @m_ink; }
 
-.m-count { font-size: 12px; color: var(--m-faint); margin-left: 6px; }
+.m-count { font-size: 12px; color: @m_faint; margin-left: 6px; }
 
-.m-hint { font-size: 12px; color: var(--m-muted); }
+.m-hint { font-size: 12px; color: @m_muted; }
 .m-key {
   min-width: 14px;
   padding: 1px 5px;
   border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--m-muted);
-  background-color: var(--m-hover);
-  box-shadow: inset 0 -1px 0 var(--m-line), 0 0 0 1px var(--m-line);
+  color: @m_muted;
+  background-color: @m_hover;
+  box-shadow: inset 0 -1px 0 @m_line, 0 0 0 1px @m_line;
 }
 
 button.m-actions {
@@ -242,23 +209,23 @@ button.m-actions {
   background: none;
   box-shadow: none;
 }
-button.m-actions:hover { background-color: var(--m-hover); }
+button.m-actions:hover { background-color: @m_hover; }
 
-.m-divider { min-width: 1px; min-height: 16px; background-color: var(--m-line); margin: 0 4px; }
+.m-divider { min-width: 1px; min-height: 16px; background-color: @m_line; margin: 0 4px; }
 
 /* ---- library window (shares the look) ---------------------------------- */
 
-.memora-library .m-stage { background-color: var(--m-stage); }
+.memora-library .m-stage { background-color: @m_stage; }
 
 .memora-library .sidebar-pane,
 .memora-library .sidebar-pane headerbar {
-  background-color: var(--m-canvas);
-  color: var(--m-ink);
+  background-color: @m_canvas;
+  color: @m_ink;
 }
 .memora-library .content-pane,
 .memora-library .content-pane headerbar {
-  background-color: var(--m-stage);
-  color: var(--m-ink);
+  background-color: @m_stage;
+  color: @m_ink;
 }
 .memora-library headerbar { box-shadow: none; }
 
@@ -271,25 +238,25 @@ listview.m-list > row {
   background: none;
   transition: background-color 120ms ease-out;
 }
-listview.m-list > row:hover { background-color: var(--m-hover); }
-listview.m-list > row:selected { background-color: var(--m-raised); }
+listview.m-list > row:hover { background-color: @m_hover; }
+listview.m-list > row:selected { background-color: @m_raised; }
 
 entry.m-lib-search {
   min-height: 36px;
   border-radius: 10px;
-  background-color: var(--m-hover);
+  background-color: @m_hover;
   box-shadow: none;
   font-size: 15px;
 }
-entry.m-lib-search > image:first-child { color: var(--m-accent); }
+entry.m-lib-search > image:first-child { color: @m_accent; }
 
-.m-lib-hints { padding: 8px 0 10px 0; border-top: 1px solid var(--m-line); }
+.m-lib-hints { padding: 8px 0 10px 0; border-top: 1px solid @m_line; }
 
 .memora button.suggested-action {
-  background-color: var(--m-accent);
-  color: var(--m-canvas);
+  background-color: @m_accent;
+  color: @m_canvas;
 }
-.memora button.suggested-action:hover { background-color: color-mix(in srgb, var(--m-accent) 88%, white); }
+.memora button.suggested-action:hover { background-color: mix(@m_accent, white, 0.12); }
 .memora button.suggested-action:disabled { opacity: 0.45; }
 
 /* ---- inline editing ------------------------------------------------------- */
@@ -298,28 +265,43 @@ entry.m-lib-search > image:first-child { color: var(--m-accent); }
   min-width: 8px;
   min-height: 8px;
   border-radius: 99px;
-  background-color: var(--m-accent);
+  background-color: @m_accent;
 }
-.m-edit-title { font-size: 13px; font-weight: 700; color: var(--m-ink); }
-.m-edit-count { font-size: 12px; color: var(--m-faint); font-feature-settings: "tnum"; }
+.m-edit-title { font-size: 13px; font-weight: 700; color: @m_ink; }
+.m-edit-count { font-size: 12px; color: @m_faint; font-feature-settings: "tnum"; }
 
 .m-edit-sheet {
   border-radius: 12px;
-  background-color: var(--m-canvas);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-accent) 55%, transparent),
-              0 0 0 6px color-mix(in srgb, var(--m-accent) 12%, transparent);
+  background-color: @m_canvas;
+  box-shadow: 0 0 0 2px alpha(@m_accent, 0.55),
+              0 0 0 6px alpha(@m_accent, 0.12);
 }
 textview.m-edit-view,
 textview.m-edit-view > text {
   background-color: transparent;
-  color: var(--m-ink);
+  color: @m_ink;
   font-size: 15px;
-  caret-color: var(--m-accent);
+  caret-color: @m_accent;
 }
 textview.m-edit-view.code > text { font-family: "Ubuntu Sans Mono", monospace; font-size: 13px; }
 textview.m-edit-view.rtl > text { font-family: "Vazirmatn", "Ubuntu Sans", sans-serif; font-size: 16px; }
 textview.m-edit-view > text > selection {
-  background-color: color-mix(in srgb, var(--m-accent) 30%, transparent);
+  background-color: alpha(@m_accent, 0.3);
 }
 
 .m-dimmed { opacity: 0.45; transition: opacity 150ms ease-out; }
+
+/* ---- palette picker (Preferences) ------------------------------------ */
+
+button.m-palette { padding: 6px 4px; border-radius: 12px; }
+.m-swatch-preview {
+  min-width: 46px;
+  min-height: 46px;
+  border-radius: 99px;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+}
+.m-swatch-dot { min-width: 16px; min-height: 16px; border-radius: 99px; }
+button.m-palette:checked { background-color: alpha(@m_accent, 0.12); }
+button.m-palette:checked .m-swatch-preview {
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12), 0 0 0 2px @m_accent;
+}

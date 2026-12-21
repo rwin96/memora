@@ -10,6 +10,7 @@ mod popup;
 mod preferences;
 mod preview;
 mod stage;
+mod theme;
 mod ui;
 mod update;
 mod x11;

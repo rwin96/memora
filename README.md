@@ -142,6 +142,8 @@ On GNOME, Memora also puts an icon in the **top bar**. Its panel has a **search*
 
 **Updates without logging out.** From 0.3.2 on, an update to Memora's GNOME extension takes effect as soon as Memora restarts: no need to log out. Updating *to* 0.3.2 from an older version still needs one last logout, because GNOME only loads the new extension loader at login.
 
+**Colour palettes.** Preferences → Appearance lets you pick light, dark or follow the system, and one of ten colour palettes: Violet (the default), Ocean, Teal, Forest, Sunset, Crimson, Rose, Arctic, Solar and Graphite. Each palette has a light and a dark version, and Memora changes as soon as you click one. The top-bar panel follows your GNOME Shell theme, not these palettes.
+
 <p align="center">
   <img src="assets/screenshots/inline-editing.png" width="49%" alt="Editing a code snippet in the preview pane">
   <img src="assets/screenshots/preview-persian.png" width="49%" alt="A Persian note shown right to left">
