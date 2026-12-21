@@ -3,7 +3,7 @@
 # release with them. Nothing is public until the draft is published.
 #
 #   Release:  push a tag vX.Y.Z matching Cargo.toml, with the notes in
-#             docs/releases/X.Y.Z.md; then publish the draft.
+#             .github/release-notes/X.Y.Z.md; then publish the draft.
 #   Dry run:  Actions → release → Run workflow: builds and tests only.
 name: release
 
@@ -31,7 +31,7 @@ jobs:
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but Cargo.toml says $v"; exit 1; }
           grep -q "\"version-name\": \"$v\"" extension/*/metadata.json ||
             { echo "extension metadata version-name is not $v"; exit 1; }
-          [ -s "docs/releases/$v.md" ] || { echo "missing docs/releases/$v.md"; exit 1; }
+          [ -s ".github/release-notes/$v.md" ] || { echo "missing .github/release-notes/$v.md"; exit 1; }
       - name: Build the ${{ matrix.kind }} package
         run: scripts/build-packages.sh ${{ matrix.kind }}
       - uses: actions/upload-artifact@v4
@@ -81,5 +81,5 @@ jobs:
           sha256sum -c ./*.sha256
           cp ../../scripts/install.sh .
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Memora $v" --notes-file "../../docs/releases/$v.md" \
+            --title "Memora $v" --notes-file "../../.github/release-notes/$v.md" \
             install.sh memora*
