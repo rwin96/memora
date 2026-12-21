@@ -39,10 +39,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 export const APP_ID = 'io.github.memora.Memora';
 
-// extension.js loads this file again after an update, under a new URI
-// (…/core.js?load=N). GObject never forgets a type name, so each load
-// registers its classes under names of its own.
-const LOAD_ID = (import.meta.url.split('?load=')[1] ?? '0').replace(/[^0-9A-Za-z]/g, '');
+// extension.js loads this file again after an update, from a copy named
+// core-N.js. GObject never forgets a type name, so each load registers its
+// classes under names of its own.
+const LOAD_ID = import.meta.url.match(/core-(\d+)\.js$/)?.[1] ?? '0';
 const APP_OBJECT_PATH = '/io/github/memora/Memora';
 const POPUP_TITLE = 'Memora';
 const BRIDGE_PATH = '/io/github/memora/Bridge';

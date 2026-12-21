@@ -3,10 +3,12 @@
 // The GNOME Shell reads an extension's extension.js once per login, so a
 // change to it only takes effect after logging out. This file is therefore
 // kept small and should rarely change: all of the bridge (clipboard, top-bar
-// panel, shortcut, paste) is in core.js, which this file loads under a fresh
-// URI each time. After an update, the app calls Reload on the bridge and the
-// new core.js and core.css take over in place, without logging out.
+// panel, shortcut, paste) is in core.js, which this file loads from a fresh
+// copy each time (a module is loaded once per file name). After an update,
+// the app calls Reload on the bridge and the new core.js and core.css take
+// over in place, without logging out.
 
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -39,16 +41,25 @@ export default class MemoraBridgeExtension extends Extension {
     }
 
     async _load(generation) {
-        // A new query string makes GJS load the file again instead of reusing
-        // the module it already has.
-        const uri = `${GLib.filename_to_uri(GLib.build_filenamev([this.path, 'core.js']), null)}` +
-            `?load=${GLib.get_monotonic_time()}`;
+        // GJS keeps a module once loaded from a file (GNOME 46 even ignores a
+        // query string in the URI), so load a copy under a new name, in the
+        // user's private runtime folder. The copy is removed once loaded.
         let module = null;
+        let copy = null;
         try {
-            module = await import(uri);
+            const dir = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'memora']);
+            GLib.mkdir_with_parents(dir, 0o700);
+            copy = Gio.File.new_for_path(
+                GLib.build_filenamev([dir, `core-${GLib.get_monotonic_time()}.js`]));
+            Gio.File.new_for_path(GLib.build_filenamev([this.path, 'core.js']))
+                .copy(copy, Gio.FileCopyFlags.OVERWRITE, null, null);
+            module = await import(copy.get_uri());
         } catch (e) {
             console.error(`Memora Bridge: could not load core.js: ${e}`);
         }
+        try {
+            copy?.delete(null);
+        } catch (e) {}
         if (generation !== this._generation)
             return; // disabled meanwhile
         // A broken update must not leave GNOME without the bridge: keep
