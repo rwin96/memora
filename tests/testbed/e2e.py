@@ -295,7 +295,7 @@ def run():
     caps = call("org.gnome.Shell", "/io/github/memora/Bridge", "io.github.memora.Bridge1",
                 "GetCapabilities", reply="(a{sv})")[0]
     check("bridge exposes capabilities, shortcut registered",
-          caps["shortcut_registered"] and caps["bridge_version"] == 4, f"shortcut={caps['shortcut']}")
+          caps["shortcut_registered"] and caps["bridge_version"] == 5, f"shortcut={caps['shortcut']}")
 
     print("\n== capture ==")
     hello = "hello world from memora"
@@ -857,17 +857,22 @@ def run():
     c = caps()
     check("the bridge reports its code version and that it can reload",
           c["bridge_version"] == 5 and c["code_version"] == app_version and c["reload"], f"{c['code_version']}")
+    first_load = c["code_load"]
     stop_memora()
     # The Shell runs old bridge code (as after a package update, before this
     # feature it needed a logout)…
     set_disk_version("0.0.1")
     tp("ReloadBridge")
     wait(lambda: caps()["code_version"] == "0.0.1", 5, "old bridge code running")
+    old_load = caps()["code_load"]
+    check("a reload runs the code now on disk (not the code loaded before)", old_load != first_load,
+          f"{first_load} -> {old_load}")
     # …and the update put new code on disk.
     set_disk_version(app_version)
     start_memora()
     wait(lambda: caps()["code_version"] == app_version, 10, "bridge reloaded by the app")
-    check("Memora loads the updated extension code, without logging out", True)
+    check("Memora loads the updated extension code, without logging out",
+          caps()["code_load"] not in (first_load, old_load))
     wait(lambda: indicator()["visible"] and len(labels()) > 15, 10, "panel back after reload")
     check("…the top-bar panel works after the reload", True)
     open_popup(kb)
@@ -880,10 +885,11 @@ def run():
     core = os.path.join(installed, "core.js")
     good = open(core).read()
     open(core, "w").write(good + "\n this is not javascript (\n")
+    running = caps()["code_load"]
     tp("ReloadBridge")
     time.sleep(1.5)
     try:
-        alive = caps()["code_version"] == app_version
+        alive = caps()["code_load"] == running
     except GLib.Error:
         alive = False
     check("a broken update keeps the previous code running", alive)
@@ -891,7 +897,12 @@ def run():
     tp("ReloadBridge")
     wait(lambda: indicator()["visible"], 10, "bridge back")
     wait(lambda: memora()["bridge_available"], 10, "app subscribed again")
-    check("…and the fixed update loads again", caps()["code_version"] == app_version)
+    check("…and the fixed update loads again", caps()["code_load"] != running)
+    shell_log = open(os.path.join(T, "gnome-shell.log")).read()
+    check("no errors from the bridge in the Shell's log (apart from the broken update)",
+          "already registered" not in shell_log and "too much recursion" not in shell_log
+          and shell_log.count("Memora Bridge: could not") == 1,
+          f"{shell_log.count('Memora Bridge: could not')} load errors")
 
     print("\n== Storage failure ==")
     # Make every insert fail (as a full disk would) from outside the app.

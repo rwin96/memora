@@ -38,6 +38,11 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 export const APP_ID = 'io.github.memora.Memora';
+
+// extension.js loads this file again after an update, under a new URI
+// (…/core.js?load=N). GObject never forgets a type name, so each load
+// registers its classes under names of its own.
+const LOAD_ID = (import.meta.url.split('?load=')[1] ?? '0').replace(/[^0-9A-Za-z]/g, '');
 const APP_OBJECT_PATH = '/io/github/memora/Memora';
 const POPUP_TITLE = 'Memora';
 const BRIDGE_PATH = '/io/github/memora/Bridge';
@@ -153,8 +158,9 @@ const KIND_ICONS = {
 // at the top, never scrolled away) and the recent items (scrolling). Holds no
 // data of its own: the app sends the items, and searching, choosing or
 // pinning an item asks the app to do it.
-const MemoraIndicator = GObject.registerClass(
-class MemoraIndicator extends PanelMenu.Button {
+const MemoraIndicator = GObject.registerClass({
+    GTypeName: `MemoraIndicator${LOAD_ID}`,
+}, class MemoraIndicator extends PanelMenu.Button {
     _init(bridge) {
         super._init(0.5, 'Memora');
         this._bridge = bridge;
@@ -576,6 +582,8 @@ export class Bridge {
             // v5: the version of this code, and that Reload is available.
             code_version: new GLib.Variant('s', this._codeVersion),
             reload: new GLib.Variant('b', true),
+            // Which load of core.js is running (changes on each reload).
+            code_load: new GLib.Variant('s', LOAD_ID),
         };
     }
 
@@ -615,9 +623,10 @@ export class Bridge {
             const theme = this._themeContext.get_theme();
             if (!theme || theme === this._theme)
                 return;
+            // Loading a stylesheet emits 'changed' again: mark it first.
+            this._theme = theme;
             try {
                 theme.load_stylesheet(this._css);
-                this._theme = theme;
             } catch (e) {
                 console.warn(`Memora Bridge: could not load core.css: ${e.message}`);
             }

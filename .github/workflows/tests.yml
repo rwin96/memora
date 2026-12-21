@@ -50,3 +50,4 @@ jobs:
             target/testbed-matrix/*.log
             target/testbed-matrix/**/*.log
             target/testbed-matrix/**/*.png
+            !target/testbed-matrix/**/gvfs-metadata/**
