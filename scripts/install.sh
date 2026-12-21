@@ -4,7 +4,7 @@
 #   curl -fsSL https://github.com/rwin96/memora/releases/latest/download/install.sh | bash
 #
 # Installs the newest Memora release (or updates an older one) for Ubuntu and
-# Fedora, then sets it up for your desktop: GNOME 50/51 on Wayland (turns on
+# Fedora, then sets it up for your desktop: GNOME 46 to 51 on Wayland (turns on
 # the Memora Bridge extension) or an X11 window manager such as i3 (binds
 # Super+Shift+V). Asks for your password once, for the package manager.
 #
@@ -13,6 +13,10 @@
 #   --no-autostart   don't start Memora at login
 #   --uninstall      remove Memora (your clipboard history is kept)
 set -euo pipefail
+# The whole script sits in this block, so bash reads all of it before running
+# any: a cut-off download can't run half a script, and nothing that reads
+# standard input later (when piped from curl) can eat the rest of it.
+{
 
 REPO=rwin96/memora
 API=${MEMORA_INSTALL_API:-https://api.github.com/repos/$REPO/releases/latest}
@@ -91,7 +95,7 @@ if [[ $UNINSTALL = 1 ]]; then
   pkill -u "$(id -u)" -x memora 2>/dev/null || true
   if [[ -n $(installed_version) ]]; then
     say "Removing the Memora package (your password may be needed)"
-    if [[ $KIND = deb ]]; then sudo apt-get remove -y memora; else sudo dnf remove -y memora; fi
+    if [[ $KIND = deb ]]; then sudo apt-get remove -y memora </dev/null; else sudo dnf remove -y memora </dev/null; fi
   fi
   rm -f "$CONFIG/autostart/$APP_ID.desktop"
   remove_i3_setup
@@ -106,9 +110,9 @@ if [[ ":${DESKTOP,,}:" == *":gnome:"* ]]; then
   [[ $SESSION = wayland ]] || die "On GNOME, Memora needs a Wayland session (this one is ${SESSION:-unknown}). Choose \"GNOME\" (not \"on Xorg\") at the login screen."
   SHELL_MAJOR=$(gnome-shell --version 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)
   case $SHELL_MAJOR in
-    50|51) MODE=gnome ;;
+    46|47|48|49|50|51) MODE=gnome ;;
     "") die "GNOME Shell was not found." ;;
-    *) die "Memora supports GNOME Shell 50 and 51; this is GNOME Shell $SHELL_MAJOR." ;;
+    *) die "Memora supports GNOME Shell 46 to 51; this is GNOME Shell $SHELL_MAJOR." ;;
   esac
 elif [[ $SESSION = x11 ]]; then
   MODE=x11
@@ -153,9 +157,12 @@ else
   note "Checksum verified."
   say "Installing the package: enter your password if asked"
   if [[ $KIND = deb ]]; then
-    sudo apt-get install -y "$FILE" || die "apt-get could not install Memora."
+    # No "recommended" extras: GNOME Shell is recommended for GNOME users,
+    # who have it, and must not be pulled onto i3 systems.
+    sudo apt-get install -y --no-install-recommends "$FILE" </dev/null ||
+      die "apt-get could not install Memora."
   else
-    sudo dnf install -y "$FILE" || die "dnf could not install Memora."
+    sudo dnf install -y "$FILE" </dev/null || die "dnf could not install Memora."
   fi
   CHANGED=1
 fi
@@ -249,3 +256,5 @@ else
   note "Press Super+Shift+V to open Memora, or start it from your app menu."
 fi
 note "Run this command again any time to update."
+exit 0
+}

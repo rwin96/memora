@@ -210,7 +210,14 @@ pub fn download(name: &str, url: &str, sha_url: Option<&str>) -> Result<PathBuf,
 pub fn install_command(kind: Kind, pkg: &Path) -> Vec<String> {
     let pkg = pkg.to_string_lossy().into_owned();
     match kind {
-        Kind::Deb => vec!["apt-get".into(), "install".into(), "-y".into(), pkg],
+        // No recommended extras: GNOME Shell must not be pulled onto i3.
+        Kind::Deb => vec![
+            "apt-get".into(),
+            "install".into(),
+            "-y".into(),
+            "--no-install-recommends".into(),
+            pkg,
+        ],
         _ => vec!["dnf".into(), "install".into(), "-y".into(), pkg],
     }
 }

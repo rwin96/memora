@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Builds the release packages in clean containers (Docker or Podman):
-#   Ubuntu 26.04 → target/packages/memora_<v>_amd64.deb (+ .sha256)
-#   Fedora 45    → target/packages/memora-<v>-1.fc45.x86_64.rpm (+ .sha256)
+#   Ubuntu 24.04 → target/packages/memora_<v>_amd64.deb (+ .sha256)
+#                  for Ubuntu 24.04 and 26.04, and Debian 13
+#   Fedora 44    → target/packages/memora-<v>-1.fc44.x86_64.rpm (+ .sha256)
+#                  for Fedora 44 and 45
 # Each package depends on the library versions of the distribution it was
-# built on, so build on the oldest release you want to support.
+# built on, so each is built on the oldest release it supports.
 #   scripts/build-packages.sh [deb|rpm]...   (default: both)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,10 +16,10 @@ TARGETS=("$@"); [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=(deb rpm)
 
 for t in "${TARGETS[@]}"; do
   case $t in
-    deb) IMAGE=ubuntu:26.04
+    deb) IMAGE=ubuntu:24.04
          SETUP='export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq build-essential pkgconf libgtk-4-dev libadwaita-1-dev curl dpkg-dev fakeroot libglib2.0-bin ca-certificates >/dev/null'
          BUILD='scripts/build-deb.sh'; RESULT='target/release/deb/*.deb*' ;;
-    rpm) IMAGE=fedora:45
+    rpm) IMAGE=fedora:44
          SETUP='dnf install -y -q gcc pkgconf-pkg-config gtk4-devel libadwaita-devel rpm-build glib2 binutils findutils curl >/dev/null'
          BUILD='scripts/build-rpm.sh'; RESULT='target/release/rpm/*.rpm*' ;;
     *) echo "unknown package type: $t" >&2; exit 1 ;;

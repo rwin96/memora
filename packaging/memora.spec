@@ -10,7 +10,7 @@ ExclusiveArch:  x86_64 aarch64
 # Library dependencies are found automatically from the binary. GNOME Shell
 # is only needed on GNOME (the bundled bridge extension); on X11 window
 # managers such as i3 Memora reads the clipboard itself.
-Recommends:     (gnome-shell >= 50 if gnome-shell)
+Recommends:     (gnome-shell >= 46 if gnome-shell)
 
 %description
 Memora remembers what you copy (text and images) so you can find it again:
@@ -18,7 +18,7 @@ press Super+Shift+V, search in English or Persian, and press Enter to put an
 item back on the clipboard. Items can be edited, pinned and deleted.
 
 Your clipboard history stays on this computer: no accounts, no sync, no
-telemetry. Works on GNOME Shell 50/51 with Wayland (through the bundled
+telemetry. Works on GNOME Shell 46 to 51 with Wayland (through the bundled
 "Memora Bridge" extension) and on X11 window managers such as i3.
 
 %global debug_package %{nil}

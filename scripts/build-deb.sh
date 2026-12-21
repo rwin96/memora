@@ -60,7 +60,7 @@ Architecture: $ARCH
 Maintainer: Memora developers <noreply@github.com>
 Installed-Size: $SIZE
 Depends: $LIBS
-Recommends: gnome-shell (>= 50)
+Recommends: gnome-shell (>= 46)
 Section: utils
 Priority: optional
 Homepage: https://github.com/rwin96/memora
@@ -70,7 +70,7 @@ Description: Clipboard history, kept on your computer
  an item back on the clipboard. Items can be edited, pinned and deleted.
  .
  Your clipboard history stays on this computer: no accounts, no sync, no
- telemetry. Works on GNOME Shell 50/51 with Wayland, through the bundled
+ telemetry. Works on GNOME Shell 46 to 51 with Wayland, through the bundled
  "Memora Bridge" GNOME Shell extension (log out and back in once after
  installing), and on X11 window managers such as i3.
 EOF

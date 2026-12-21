@@ -2,7 +2,9 @@
 # Tests scripts/install.sh the way users run it (curl … | bash) in clean
 # Ubuntu 26.04 and Fedora 45 containers, against a local fake GitHub release
 # serving the packages from target/packages (scripts/build-packages.sh).
-#   tests/install/run.sh [deb|rpm]...   (default: both)
+#   tests/install/run.sh [target]...   (default: all)
+# Targets: ubuntu26.04 (updates the published 0.1.0), ubuntu24.04, debian13,
+# fedora45, fedora44.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ENGINE=$(command -v docker || command -v podman)
@@ -39,14 +41,21 @@ HTTP=$!
 trap 'kill $HTTP 2>/dev/null' EXIT
 sleep 0.5
 
-TARGETS=("$@"); [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=(deb rpm)
+TARGETS=("$@"); [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=(ubuntu26.04 ubuntu24.04 debian13 fedora45 fedora44)
 STATUS=0
 for t in "${TARGETS[@]}"; do
-  case $t in deb) IMAGE=ubuntu:26.04 ;; rpm) IMAGE=fedora:45 ;; esac
+  case $t in
+    ubuntu26.04) IMAGE=ubuntu:26.04 KIND=deb OLD=0.1.0 ;;
+    ubuntu24.04) IMAGE=ubuntu:24.04 KIND=deb OLD= ;;
+    debian13)    IMAGE=debian:13    KIND=deb OLD= ;;
+    fedora45)    IMAGE=fedora:45    KIND=rpm OLD= ;;
+    fedora44)    IMAGE=fedora:44    KIND=rpm OLD= ;;
+    *) echo "unknown target: $t" >&2; exit 2 ;;
+  esac
   echo "== $t: install.sh on $IMAGE"
   # A copy, labelled for the container (SELinux), so the repo is untouched.
   T="$W/t-$t"; cp -r "$ROOT/tests/install" "$T"
   "$ENGINE" run --rm --network host -v "$T:/t:ro,Z" "$IMAGE" \
-    bash /t/in-container.sh "$t" "$U" "$VERSION" || STATUS=1
+    bash /t/in-container.sh "$KIND" "$U" "$VERSION" "$OLD" || STATUS=1
 done
 exit $STATUS
