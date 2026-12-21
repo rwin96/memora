@@ -8,6 +8,9 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ENGINE=$(command -v docker || command -v podman)
+# MEMORA_CPUS=4 caps each container (and the compiler) at 4 cores: slower,
+# but keeps a laptop cool.
+CAP=(); [[ -n ${MEMORA_CPUS:-} ]] && CAP=(--cpus "$MEMORA_CPUS" -e CARGO_BUILD_JOBS="$MEMORA_CPUS")
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)
 W=$(mktemp -d "${TMPDIR:-/tmp}/memora-install.XXXXXX")
 REL="$W/release"; mkdir -p "$REL"
@@ -55,7 +58,7 @@ for t in "${TARGETS[@]}"; do
   echo "== $t: install.sh on $IMAGE"
   # A copy, labelled for the container (SELinux), so the repo is untouched.
   T="$W/t-$t"; cp -r "$ROOT/tests/install" "$T"
-  "$ENGINE" run --rm --network host -v "$T:/t:ro,Z" "$IMAGE" \
+  "$ENGINE" run --rm "${CAP[@]}" --network host -v "$T:/t:ro,Z" "$IMAGE" \
     bash /t/in-container.sh "$KIND" "$U" "$VERSION" "$OLD" || STATUS=1
 done
 exit $STATUS

@@ -35,7 +35,8 @@ install -Dm0644 "$R/data/icons/hicolor/symbolic/apps/io.github.memora.Memora-sym
   %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/io.github.memora.Memora-symbolic.svg
 EXT=%{buildroot}%{_datadir}/gnome-shell/extensions/memora-bridge@memora.github.io
 install -Dm0644 -t "$EXT" "$R/extension/memora-bridge@memora.github.io/extension.js" \
-  "$R/extension/memora-bridge@memora.github.io/metadata.json"
+  "$R/extension/memora-bridge@memora.github.io/metadata.json" \
+  "$R/extension/memora-bridge@memora.github.io/stylesheet.css"
 install -Dm0644 -t "$EXT/schemas" "$R/extension/memora-bridge@memora.github.io/schemas/"*.gschema.xml
 install -Dm0644 -t "$EXT/icons" "$R/extension/memora-bridge@memora.github.io/icons/"*.svg
 glib-compile-schemas "$EXT/schemas"

@@ -339,8 +339,10 @@ def run():
     print("\n== top-bar icon ==")
     ind = wait(lambda: (i := indicator())["visible"] and len(i["items"]) >= 3 and i, 5, "top-bar icon")
     labels = [x["label"] for x in ind["items"]]
-    check("top-bar icon shows the recent copies, newest first", labels[0].startswith("Image ") and labels[1] == hello
-          and labels[-1] == "Open Memora", f"{labels}")
+    check("top-bar icon shows the recent copies, newest first", labels[0].startswith("Image ") and labels[1] == hello,
+          f"{labels}")
+    check("…on the All tab, each row with a pin button",
+          ind["tab"] == "all" and all(x["pin_button"] for x in ind["items"]))
     check("Persian text listed intact", persian in labels)
     check("image item shows its thumbnail", "thumbnails" in (ind["items"][0]["icon"] or ""),
           ind["items"][0]["icon"] or "no icon")
@@ -705,7 +707,7 @@ def run():
 
     # The clipboard holds "library other item" (copied last); focus is on the list.
     kb.combo("alt", "4")  # Pinned filter
-    time.sleep(0.7)
+    time.sleep(1.5)  # a loaded CI runner can take over a second to filter
     kb.combo("ret")
     wait(lambda: probe_clipboard_text() == "library pinned item", 5, "copy from Pinned filter")
     time.sleep(0.3)
@@ -751,6 +753,51 @@ def run():
     time.sleep(0.4)  # a person can't press Esc the instant the window appears
     kb.combo("esc")
     wait(lambda: focus_title() == "Source", 5, "library to close")
+
+    print("\n== top-bar panel ==")
+
+    def tp(method, params=None, reply=None):
+        return call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+                    method, params, reply)
+
+    def row(label):
+        return next((x for x in indicator()["items"] if x["label"] == label), None)
+
+    for i in range(1, 16):
+        copy_text(kb, f"panel item {i}")
+        wait(lambda i=i: indicator()["items"][0]["label"] == f"panel item {i}", 5, "panel follows copies")
+    ind = indicator()
+    check("the panel lists more than 10 copies", len(ind["items"]) > 15, f"{len(ind['items'])} rows")
+    tp("OpenIndicator", GLib.Variant("(b)", (True,)))
+    wait(lambda: indicator()["open"], 5, "panel open")
+    time.sleep(0.6)
+    check("…in a list that scrolls", indicator()["scrolls"])
+    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel.png"),)))
+
+    target = "panel item 3"
+    ok = tp("PinIndicatorItem", GLib.Variant("(s)", (target,)), "(b)")[0]
+    wait(lambda: any(e["text"] == target and e["pinned"] for e in memora()["entries"]), 5, "pinned from the panel")
+    check("a row's pin button pins the item", ok)
+    wait(lambda: row(target)["pinned"], 5, "row shows the pin")
+    check("…the row shows it pinned, and the panel stays open", indicator()["open"])
+    tp("SetIndicatorTab", GLib.Variant("(s)", ("pinned",)))
+    time.sleep(0.4)
+    ind = indicator()
+    pinned_rows = [x["label"] for x in ind["items"]]
+    check("the Pinned tab lists only pinned items", ind["tab"] == "pinned" and target in pinned_rows
+          and all(x["pinned"] for x in ind["items"]) and "panel item 4" not in pinned_rows, f"{pinned_rows}")
+    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel-pinned.png"),)))
+    tp("PinIndicatorItem", GLib.Variant("(s)", (target,)), "(b)")
+    wait(lambda: row(target) is None, 5, "unpinned item leaves the Pinned tab")
+    check("unpinning there removes it from the tab (and unpins it)",
+          not any(e["text"] == target and e["pinned"] for e in memora()["entries"]) and indicator()["open"])
+    tp("SetIndicatorTab", GLib.Variant("(s)", ("all",)))
+    time.sleep(0.3)
+    check("back on All, it is listed, unpinned", row(target) is not None and not row(target)["pinned"])
+    ok = tp("ActivateIndicatorItem", GLib.Variant("(s)", ("panel item 7",)), "(b)")[0]
+    wait(lambda: probe_clipboard_text() == "panel item 7", 5, "copy from the panel")
+    wait(lambda: not indicator()["open"], 5, "panel closes")
+    check("choosing a row copies it and closes the panel", ok)
 
     print("\n== Storage failure ==")
     # Make every insert fail (as a full disk would) from outside the app.

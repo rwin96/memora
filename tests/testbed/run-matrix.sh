@@ -8,6 +8,9 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ENGINE=$(command -v docker || command -v podman)
+# MEMORA_CPUS=4 caps each container (and the compiler) at 4 cores: slower,
+# but keeps a laptop cool.
+CAP=(); [[ -n ${MEMORA_CPUS:-} ]] && CAP=(--cpus "$MEMORA_CPUS" -e CARGO_BUILD_JOBS="$MEMORA_CPUS")
 OUT="$ROOT/target/testbed-matrix"
 mkdir -p "$OUT"
 
@@ -43,7 +46,7 @@ for v in "${VERSIONS[@]}"; do
   tar -C "$ROOT" --exclude=./target --exclude=./.git --exclude='HANDOFF*' -cf - . | tar -C "$SRC" -xf -
   LOGS="$OUT/$v"; rm -rf "$LOGS"; mkdir -p "$LOGS"
   echo "== GNOME $v on $IMAGE"
-  "$ENGINE" run --rm -v "$SRC:/src:Z" -v "$LOGS:/logs:Z" -v "memora-rustup-gnome$v:/root/.rustup" \
+  "$ENGINE" run --rm "${CAP[@]}" -v "$SRC:/src:Z" -v "$LOGS:/logs:Z" -v "memora-rustup-gnome$v:/root/.rustup" \
     -v "memora-cargo-gnome$v:/root/.cargo" -v "memora-target-gnome$v:/target" \
     -e CARGO_TARGET_DIR=/target -w /src "$IMAGE" bash -c "set -e
     $SETUP

@@ -10,6 +10,9 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENGINE=$(command -v docker || command -v podman)
+# MEMORA_CPUS=4 caps each container (and the compiler) at 4 cores: slower,
+# but keeps a laptop cool.
+CAP=(); [[ -n ${MEMORA_CPUS:-} ]] && CAP=(--cpus "$MEMORA_CPUS" -e CARGO_BUILD_JOBS="$MEMORA_CPUS")
 OUT="$ROOT/target/packages"
 mkdir -p "$OUT"
 TARGETS=("$@"); [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=(deb rpm)
@@ -28,7 +31,7 @@ for t in "${TARGETS[@]}"; do
   SRC=$(mktemp -d "${TMPDIR:-/tmp}/memora-$t.XXXXXX")
   tar -C "$ROOT" --exclude=./target --exclude=./.git --exclude='HANDOFF*' -cf - . | tar -C "$SRC" -xf -
   echo "== $t on $IMAGE"
-  "$ENGINE" run --rm -v "$SRC:/src:Z" -v "memora-rustup-$t:/root/.rustup" \
+  "$ENGINE" run --rm "${CAP[@]}" -v "$SRC:/src:Z" -v "memora-rustup-$t:/root/.rustup" \
     -v "memora-cargo-$t:/root/.cargo" -w /src "$IMAGE" bash -c "set -e
     $SETUP
     command -v cargo >/dev/null || [ -x /root/.cargo/bin/cargo ] ||

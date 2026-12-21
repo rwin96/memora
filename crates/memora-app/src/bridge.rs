@@ -89,6 +89,8 @@ pub struct IndicatorItem {
     pub kind: String,
     pub thumbnail: Option<String>,
     pub pinned: bool,
+    /// Among the newest items (the All tab); pinned items can be older.
+    pub recent: bool,
 }
 
 pub struct Bridge {
@@ -357,6 +359,7 @@ impl Bridge {
                 d.insert("label".into(), it.label.to_variant());
                 d.insert("kind".into(), it.kind.to_variant());
                 d.insert("pinned".into(), it.pinned.to_variant());
+                d.insert("recent".into(), it.recent.to_variant());
                 if let Some(t) = &it.thumbnail {
                     d.insert("thumbnail".into(), t.to_variant());
                 }

@@ -19,6 +19,8 @@ const XML = `<node><interface name="io.github.memora.TestProbe">
   <method name="GetIndicator"><arg type="s" direction="out"/></method>
   <method name="OpenIndicator"><arg type="b" direction="in"/></method>
   <method name="ActivateIndicatorItem"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="PinIndicatorItem"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="SetIndicatorTab"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
 export default class Probe extends Extension {
@@ -96,18 +98,37 @@ export default class Probe extends Extension {
     }
 
     _menuItems() {
-        const ind = this._indicator();
-        return ind ? ind.menu._getMenuItems().filter(i => i.label && i.reactive) : [];
+        return this._indicator()?.rows ?? [];
     }
 
     GetIndicator() {
         const ind = this._indicator();
+        const adj = ind?._vadjustment?.();
         return JSON.stringify({
             visible: !!ind && ind.visible && ind.get_parent() !== null,
+            open: !!ind?.menu.isOpen,
+            tab: ind?.tab ?? null,
+            // The list is taller than its box: it scrolls.
+            scrolls: !!adj && adj.upper > adj.page_size + 1,
             items: this._menuItems().map(i => ({label: i.label.text,
                 has_icon: !!i._icon?.gicon,
-                icon: i._icon?.gicon?.to_string() ?? null})),
+                icon: i._icon?.gicon?.to_string() ?? null,
+                pinned: i.memoraPinned,
+                pin_button: !!i.memoraPin?.visible})),
         });
+    }
+
+    // Stands in for a click on a row's pin button.
+    PinIndicatorItem(label) {
+        const item = this._menuItems().find(i => i.label.text === label);
+        if (!item?.memoraPin)
+            return false;
+        item.memoraPin.emit('clicked', 1);
+        return true;
+    }
+
+    SetIndicatorTab(tab) {
+        this._indicator()?.setTab(tab);
     }
 
     OpenIndicator(open) {

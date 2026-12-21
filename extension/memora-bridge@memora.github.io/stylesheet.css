@@ -1,0 +1,24 @@
+/* The top-bar panel (MemoraIndicator in extension.js). */
+.memora-menu { width: 24em; }
+.memora-menu-title { font-weight: bold; }
+.memora-tabs { spacing: 4px; }
+.memora-tab {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 0.9em;
+  font-weight: bold;
+  color: rgba(127, 127, 127, 1);
+  background-color: transparent;
+}
+.memora-tab:hover, .memora-tab:focus { background-color: rgba(127, 127, 127, 0.2); }
+.memora-tab:checked { color: #ffffff; background-color: #3584e4; }
+.memora-menu-scroll { max-height: 26em; }
+.memora-row { max-width: 28em; }
+.memora-pin {
+  padding: 4px;
+  border-radius: 999px;
+}
+.memora-pin:hover, .memora-pin:focus { background-color: rgba(127, 127, 127, 0.25); }
+.memora-pin.unpinned { color: rgba(127, 127, 127, 0.75); }
+.memora-pin.pinned { color: #3584e4; }
+.memora-empty { font-style: italic; }

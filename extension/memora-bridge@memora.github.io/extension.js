@@ -143,47 +143,149 @@ const KIND_ICONS = {
     image: 'image-x-generic-symbolic',
 };
 
-// The top-bar icon and its menu of recent items. Holds no data of its own:
-// the app sends the list, and choosing an item asks the app to copy it.
+// The top-bar icon and its panel: All / Pinned tabs over a scrolling list of
+// items, each with a pin button. Holds no data of its own: the app sends the
+// list, and choosing or pinning an item asks the app to do it.
 const MemoraIndicator = GObject.registerClass(
 class MemoraIndicator extends PanelMenu.Button {
     _init(extension) {
         super._init(0.5, 'Memora');
         this._ext = extension;
+        this._items = [];
+        this._tab = 'all';
         this.add_child(new St.Icon({
             gicon: Gio.icon_new_for_string(
                 GLib.build_filenamev([extension.path, 'icons', 'memora-symbolic.svg'])),
             style_class: 'system-status-icon',
         }));
-        this.setItems([]);
-    }
+        this.menu.box.add_style_class_name('memora-menu');
 
-    setItems(items) {
-        this.menu.removeAll();
-        const title = new PopupMenu.PopupMenuItem('Recent copies', {reactive: false});
-        title.label.add_style_class_name('popup-subtitle-menu-item');
-        this.menu.addMenuItem(title);
-        if (items.length === 0) {
-            this.menu.addMenuItem(new PopupMenu.PopupMenuItem('Nothing copied yet',
-                {reactive: false}));
+        // Header: title and tabs.
+        const header = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        header.add_child(new St.Label({
+            text: 'Memora', style_class: 'memora-menu-title',
+            x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const tabs = new St.BoxLayout({style_class: 'memora-tabs'});
+        this._tabButtons = {};
+        for (const [name, label] of [['all', 'All'], ['pinned', 'Pinned']]) {
+            const button = new St.Button({
+                label, style_class: 'memora-tab', can_focus: true,
+            });
+            button.connect('clicked', () => this.setTab(name));
+            tabs.add_child(button);
+            this._tabButtons[name] = button;
         }
-        for (const it of items) {
-            const thumb = it.thumbnail && GLib.file_test(it.thumbnail, GLib.FileTest.EXISTS)
-                ? Gio.FileIcon.new(Gio.File.new_for_path(it.thumbnail))
-                : Gio.ThemedIcon.new(KIND_ICONS[it.kind] ?? KIND_ICONS.text);
-            const item = new PopupMenu.PopupImageMenuItem(it.label, thumb);
-            item.label.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
-            item.label.x_expand = true;
-            if (it.pinned)
-                item.setOrnament(PopupMenu.Ornament.DOT);
-            item.connect('activate', () => this._ext._activateApp('copy-item',
-                [new GLib.Variant('x', it.id)]));
-            this.menu.addMenuItem(item);
-        }
+        header.add_child(tabs);
+        this.menu.addMenuItem(header);
+
+        // The list: a menu section (so its items behave like menu items)
+        // moved into a scroll view.
+        this._list = new PopupMenu.PopupMenuSection();
+        this.menu.addMenuItem(this._list);
+        this.menu.box.remove_child(this._list.actor);
+        this._scroll = new St.ScrollView({
+            style_class: 'memora-menu-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+        });
+        if (this._scroll.set_child)
+            this._scroll.set_child(this._list.actor);
+        else
+            this._scroll.add_actor(this._list.actor);
+        this.menu.box.add_child(this._scroll);
+
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const open = new PopupMenu.PopupMenuItem('Open Memora');
         open.connect('activate', () => this._ext._activateApp('show-library', []));
         this.menu.addMenuItem(open);
+        this._render();
+    }
+
+    setItems(items) {
+        this._items = items;
+        this._render();
+    }
+
+    setTab(tab) {
+        if (this._tab === tab)
+            return;
+        this._tab = tab;
+        this._render(true);
+    }
+
+    // The rows shown now (for tests).
+    get rows() {
+        return this._list._getMenuItems().filter(i => i.memoraId !== undefined);
+    }
+
+    get tab() {
+        return this._tab;
+    }
+
+    _vadjustment() {
+        return this._scroll.vadjustment ?? this._scroll.vscroll?.adjustment ?? null;
+    }
+
+    _render(toTop = false) {
+        for (const [name, button] of Object.entries(this._tabButtons)) {
+            button.checked = name === this._tab;
+            if (button.checked)
+                button.add_style_pseudo_class('checked');
+            else
+                button.remove_style_pseudo_class('checked');
+        }
+        // Updates arrive while the menu is open (e.g. after pinning): keep
+        // the place in the list.
+        const adj = this._vadjustment();
+        const scrolled = toTop || !adj ? 0 : adj.value;
+        this._list.removeAll();
+        const shown = this._tab === 'pinned'
+            ? this._items.filter(it => it.pinned)
+            : this._items.filter(it => it.recent !== false);
+        if (shown.length === 0) {
+            const empty = new PopupMenu.PopupMenuItem(this._tab === 'pinned'
+                ? 'No pinned items. Pin one with its pin button.'
+                : 'Nothing copied yet', {reactive: false});
+            empty.add_style_class_name('memora-empty');
+            this._list.addMenuItem(empty);
+        }
+        for (const it of shown)
+            this._list.addMenuItem(this._row(it));
+        if (adj)
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                adj.value = scrolled;
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _row(it) {
+        const thumb = it.thumbnail && GLib.file_test(it.thumbnail, GLib.FileTest.EXISTS)
+            ? Gio.FileIcon.new(Gio.File.new_for_path(it.thumbnail))
+            : Gio.ThemedIcon.new(KIND_ICONS[it.kind] ?? KIND_ICONS.text);
+        const item = new PopupMenu.PopupImageMenuItem(it.label, thumb);
+        item.add_style_class_name('memora-row');
+        item.label.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
+        item.label.x_expand = true;
+        item.memoraId = it.id;
+        item.memoraPinned = !!it.pinned;
+        item.connect('activate', () => this._ext._activateApp('copy-item',
+            [new GLib.Variant('x', it.id)]));
+
+        // Pins or unpins in place; the menu stays open.
+        const pin = new St.Button({
+            style_class: `memora-pin ${it.pinned ? 'pinned' : 'unpinned'}`,
+            can_focus: true,
+            child: new St.Icon({icon_name: 'view-pin-symbolic', icon_size: 16}),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        pin.accessible_name = it.pinned ? 'Unpin' : 'Pin';
+        pin.connect('clicked', () => this._ext._activateApp('pin-item',
+            [new GLib.Variant('(xb)', [it.id, !it.pinned])]));
+        item.add_child(pin);
+        item.memoraPin = pin;
+        return item;
     }
 });
 

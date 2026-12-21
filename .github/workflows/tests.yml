@@ -44,4 +44,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gnome-${{ matrix.gnome }}
-          path: target/testbed-matrix/
+          # Logs and screenshots only: the test home holds files only its
+          # own user can read (gvfs metadata), which break the upload.
+          path: |
+            target/testbed-matrix/*.log
+            target/testbed-matrix/**/*.log
+            target/testbed-matrix/**/*.png

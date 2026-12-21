@@ -23,7 +23,10 @@ use crate::{autostart, images, preferences, preview};
 
 pub const APP_ID: &str = "io.github.memora.Memora";
 /// Items listed in the GNOME top-bar menu.
-const INDICATOR_ITEMS: usize = 10;
+/// The top-bar menu: this many recent items (it scrolls), plus every
+/// pinned one for its Pinned tab.
+const INDICATOR_ITEMS: usize = 50;
+const INDICATOR_PINNED: usize = 500;
 
 /// One line, at most 60 characters, for the top-bar menu.
 fn menu_label(preview: &str) -> String {
@@ -314,6 +317,19 @@ impl Memora {
             }
         });
         self.app.add_action(&copy_item);
+
+        // From the GNOME top-bar menu: pin or unpin an item.
+        let weak = Rc::downgrade(self);
+        let pin_item =
+            gio::SimpleAction::new("pin-item", Some(glib::VariantTy::new("(xb)").unwrap()));
+        pin_item.connect_activate(move |_, param| {
+            if let Some((id, pinned)) = param.and_then(|v| v.get::<(i64, bool)>()) {
+                with(&weak, |m| {
+                    m.command(Surface::Library, Command::SetPinned(id, pinned))
+                });
+            }
+        });
+        self.app.add_action(&pin_item);
 
         let weak = Rc::downgrade(self);
         let install = gio::SimpleAction::new("install-update", None);
@@ -620,17 +636,34 @@ impl Memora {
         }
         let db = self.db().clone();
         glib::spawn_future_local(async move {
-            let query = Query {
+            let query = |filter, limit| Query {
                 text: String::new(),
-                filter: Filter::All,
-                limit: INDICATOR_ITEMS,
+                filter,
+                limit,
             };
-            let Ok(items) = db.run(move |s| s.search(&query, now_ms())).await else {
+            let (recent, pinned) = (
+                query(Filter::All, INDICATOR_ITEMS),
+                query(Filter::Pinned, INDICATOR_PINNED),
+            );
+            let Ok((recent, pinned)) = db
+                .run(move |s| {
+                    Ok::<_, StoreError>((
+                        s.search(&recent, now_ms())?,
+                        s.search(&pinned, now_ms())?,
+                    ))
+                })
+                .await
+            else {
                 return;
             };
-            let items: Vec<IndicatorItem> = items
+            // Recent items in order, then pinned ones too old to be among them.
+            let recent_ids: std::collections::HashSet<_> = recent.iter().map(|c| c.id).collect();
+            let older_pinned = pinned.into_iter().filter(|c| !recent_ids.contains(&c.id));
+            let items: Vec<IndicatorItem> = recent
                 .into_iter()
+                .chain(older_pinned)
                 .map(|c| IndicatorItem {
+                    recent: recent_ids.contains(&c.id),
                     id: c.id,
                     label: match &c.image {
                         Some(img) => match (img.width, img.height) {
