@@ -716,7 +716,14 @@ def run():
     kb.combo("alt", "4")  # Pinned filter
     time.sleep(1.5)  # a loaded CI runner can take over a second to filter
     kb.combo("ret")
-    wait(lambda: probe_clipboard_text() == "library pinned item", 5, "copy from Pinned filter")
+    try:
+        wait(lambda: probe_clipboard_text() == "library pinned item", 5, "copy from Pinned filter")
+    except TimeoutError:
+        call("org.gnome.Shell", "/io/github/memora/TestProbe", "io.github.memora.TestProbe",
+             "Screenshot", GLib.Variant("(s)", (os.path.join(T, "library-pinned.png"),)))
+        print(f"  clipboard: {probe_clipboard_text()!r}; first entries: "
+              f"{[(e['text'], e['pinned']) for e in memora()['entries'][:4]]}")
+        raise
     time.sleep(0.3)
     check("library: Alt+4 shows pinned items only; Enter copies and the library stays open",
           focus_title() == LIB)
