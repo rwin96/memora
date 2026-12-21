@@ -1041,7 +1041,13 @@ impl Memora {
             match self.db().run(move |s| s.search(&q, now_ms())).await {
                 Ok(items) => match from {
                     Surface::Popup => self.popup().show_results(&query, items, now_ms()),
-                    Surface::Library => self.library().show_results(&query, items, now_ms()),
+                    Surface::Library => {
+                        self.library().show_results(&query, items, now_ms());
+                        // Lets the tests see which filter the library shows.
+                        if self.state_path.is_some() {
+                            self.dump_state();
+                        }
+                    }
                 },
                 Err(e) => self.report_error("Search failed", &e),
             }
@@ -1413,6 +1419,7 @@ impl Memora {
         };
         let available = self.clipboard_available();
         let notice = self.notice().map(|n| n.title);
+        let library_filter = format!("{:?}", self.library().filter());
         let update_state = format!("{:?}", self.update.borrow())
             .split(['(', ' '])
             .next()
@@ -1443,6 +1450,7 @@ impl Memora {
                 "update": update_state,
                 "bridge_available": available,
                 "notice": notice,
+                "library_filter": library_filter,
                 "entries": entries,
             });
             let tmp = path.with_extension("tmp");

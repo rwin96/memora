@@ -713,8 +713,10 @@ def run():
     check("launching Memora again opens the history library", not shown("Memora"))
 
     # The clipboard holds "library other item" (copied last); focus is on the list.
+    time.sleep(0.4)  # a person can't press a key the instant the window appears
     kb.combo("alt", "4")  # Pinned filter
-    time.sleep(1.5)  # a loaded CI runner can take over a second to filter
+    wait(lambda: memora().get("library_filter") == "Pinned", 5, "Alt+4 to show the Pinned filter")
+    time.sleep(0.3)
     kb.combo("ret")
     try:
         wait(lambda: probe_clipboard_text() == "library pinned item", 5, "copy from Pinned filter")

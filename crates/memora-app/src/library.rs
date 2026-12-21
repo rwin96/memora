@@ -390,6 +390,11 @@ impl Library {
         self.window.is_visible()
     }
 
+    /// The filter shown now (All, Text, Images or Pinned).
+    pub fn filter(&self) -> Filter {
+        self.filter.get()
+    }
+
     pub fn present(&self, filter: Option<Filter>) {
         if let Some(f) = filter {
             if let Some(i) = FILTERS.iter().position(|(x, _)| *x == f) {
