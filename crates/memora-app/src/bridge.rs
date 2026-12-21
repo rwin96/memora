@@ -76,6 +76,10 @@ pub struct Capabilities {
     pub shortcut: Vec<String>,
     pub shortcut_registered: bool,
     pub shortcut_conflicts: Vec<String>,
+    /// v5: the version of the extension code running in the Shell.
+    pub code_version: String,
+    /// v5: the extension can load updated code without a logout.
+    pub reload: bool,
 }
 
 pub type Done<T> = Box<dyn FnOnce(Result<T, glib::Error>)>;
@@ -97,6 +101,8 @@ pub struct Bridge {
     conn: gio::DBusConnection,
     available: Cell<bool>,
     caps: RefCell<Capabilities>,
+    /// Reload was asked for once in this run (never loop on it).
+    reload_asked: Cell<bool>,
 }
 
 impl Bridge {
@@ -112,6 +118,7 @@ impl Bridge {
             conn: conn.clone(),
             available: Cell::new(false),
             caps: RefCell::default(),
+            reload_asked: Cell::new(false),
         });
         let on_status: Rc<dyn Fn()> = Rc::new(on_status);
 
@@ -241,10 +248,43 @@ impl Bridge {
             }
             let ready = this.clone();
             this.refresh_capabilities(move || {
-                ready.available.set(true);
-                on_status();
+                let use_as_is = {
+                    let (b, status) = (ready.clone(), on_status.clone());
+                    move || {
+                        b.available.set(true);
+                        status();
+                    }
+                };
+                // If asked, the new code announces itself with Ready, and the
+                // app subscribes again then.
+                if !ready.reload_if_outdated(use_as_is.clone()) {
+                    use_as_is();
+                }
             });
         });
+    }
+
+    /// After an update the Shell still runs the extension code it loaded at
+    /// login: ask it (bridge v5) to load the new code from disk, once per
+    /// run. Returns whether it was asked.
+    /// `on_failed` runs if the reload cannot be done: the old code is used.
+    fn reload_if_outdated(&self, on_failed: impl FnOnce() + 'static) -> bool {
+        let caps = self.caps.borrow().clone();
+        let ours = env!("CARGO_PKG_VERSION");
+        if !caps.reload || caps.code_version == ours || self.reload_asked.replace(true) {
+            return false;
+        }
+        eprintln!(
+            "[memora] bridge: extension code {} is older than the app ({ours}); reloading it",
+            caps.code_version
+        );
+        self.call("Reload", None, None, |res| {
+            if let Err(e) = res {
+                eprintln!("[memora] bridge: Reload failed: {}", e.message());
+                on_failed();
+            }
+        });
+        true
     }
 
     /// Re-reads capabilities (shortcut, version), then runs `then`.
@@ -273,10 +313,20 @@ impl Bridge {
                         .flatten()
                         .unwrap_or(false),
                     shortcut_conflicts: strv("shortcut_conflicts"),
+                    code_version: d
+                        .lookup::<String>("code_version")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default(),
+                    reload: d.lookup::<bool>("reload").ok().flatten().unwrap_or(false),
                 };
                 eprintln!(
-                    "[memora] bridge: v{} shortcut={:?} registered={} conflicts={:?}",
-                    caps.version, caps.shortcut, caps.shortcut_registered, caps.shortcut_conflicts
+                    "[memora] bridge: v{} code={} shortcut={:?} registered={} conflicts={:?}",
+                    caps.version,
+                    caps.code_version,
+                    caps.shortcut,
+                    caps.shortcut_registered,
+                    caps.shortcut_conflicts
                 );
                 *this.caps.borrow_mut() = caps;
             }

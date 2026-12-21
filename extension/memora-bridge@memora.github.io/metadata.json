@@ -5,5 +5,5 @@
   "shell-version": ["46", "47", "48", "49", "50", "51"],
   "settings-schema": "org.gnome.shell.extensions.memora-bridge",
   "url": "https://github.com/rwin96/memora",
-  "version-name": "0.3.1"
+  "version-name": "0.3.2"
 }

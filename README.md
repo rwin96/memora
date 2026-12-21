@@ -138,7 +138,9 @@ Memora has two windows:
 - **The popup** (Super+Shift+V) for quick picks. It closes as soon as you copy.
 - **The history library** for browsing and tidying up. It stays open when you copy. Open it by launching Memora from the app grid, or with Ctrl+H in the popup.
 
-On GNOME, Memora also puts an icon in the **top bar**: click it for a scrolling list of your 50 most recent copies, with an **All** and a **Pinned** tab. Click a row to copy it; its pin button pins or unpins it without closing the menu. Turn it off in Preferences → General → Show icon in the top bar. (After updating from 0.1, log out and back in once so GNOME loads the new extension.)
+On GNOME, Memora also puts an icon in the **top bar**. Its panel has a **search** field (it searches your whole history), your **pinned** items at the top, where they stay when you scroll, and your 50 most recent copies below them, in a list with a scrollbar. Click a row to copy it; its pin button pins or unpins it without closing the panel. Turn the icon off in Preferences → General → Show icon in the top bar.
+
+**Updates without logging out.** From 0.3.2 on, an update to Memora's GNOME extension takes effect as soon as Memora restarts: no need to log out. Updating *to* 0.3.2 from an older version still needs one last logout, because GNOME only loads the new extension loader at login.
 
 <p align="center">
   <img src="assets/screenshots/inline-editing.png" width="49%" alt="Editing a code snippet in the preview pane">

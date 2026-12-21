@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "memora-app"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-channel",
  "gio-unix",
@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "memora-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "regex",
  "rusqlite",

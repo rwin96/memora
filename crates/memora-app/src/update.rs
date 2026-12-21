@@ -211,11 +211,17 @@ pub fn install_command(kind: Kind, pkg: &Path) -> Vec<String> {
     let pkg = pkg.to_string_lossy().into_owned();
     match kind {
         // No recommended extras: GNOME Shell must not be pulled onto i3.
+        // apt reads the file as its own unprivileged user, who cannot enter
+        // the home folder: give it a readable copy (else apt warns that the
+        // download is "performed unsandboxed as root").
         Kind::Deb => vec![
-            "apt-get".into(),
-            "install".into(),
-            "-y".into(),
-            "--no-install-recommends".into(),
+            "sh".into(),
+            "-c".into(),
+            "set -e; d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; chmod 755 \"$d\"; \
+             install -m 644 \"$1\" \"$d/\"; \
+             apt-get install -y --no-install-recommends \"$d/$(basename \"$1\")\""
+                .into(),
+            "sh".into(),
             pkg,
         ],
         _ => vec!["dnf".into(), "install".into(), "-y".into(), pkg],

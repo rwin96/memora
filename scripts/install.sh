@@ -148,12 +148,15 @@ else
   if [[ -n $CURRENT ]]; then say "Updating Memora $CURRENT → $LATEST"; else say "Installing Memora $LATEST"; fi
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
+  # apt reads the package as its own unprivileged user (_apt): let it.
+  chmod 755 "$TMP"
   FILE="$TMP/$(basename "$PKG_URL")"
   curl -fL --progress-bar -o "$FILE" "$PKG_URL" || die "Download failed."
   curl -fsSL -o "$FILE.sha256" "$SHA_URL" || die "Checksum download failed."
   EXPECTED=$(cut -d' ' -f1 <"$FILE.sha256")
   ACTUAL=$(sha256sum "$FILE" | cut -d' ' -f1)
   [[ -n $EXPECTED && $EXPECTED = "$ACTUAL" ]] || die "The download is damaged (checksum mismatch). Try again later."
+  chmod 644 "$FILE"
   note "Checksum verified."
   say "Installing the package: enter your password if asked"
   if [[ $KIND = deb ]]; then

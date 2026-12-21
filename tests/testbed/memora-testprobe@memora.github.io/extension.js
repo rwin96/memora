@@ -20,7 +20,9 @@ const XML = `<node><interface name="io.github.memora.TestProbe">
   <method name="OpenIndicator"><arg type="b" direction="in"/></method>
   <method name="ActivateIndicatorItem"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
   <method name="PinIndicatorItem"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
-  <method name="SetIndicatorTab"><arg type="s" direction="in"/></method>
+  <method name="SetIndicatorSearch"><arg type="s" direction="in"/></method>
+  <method name="ScrollIndicator"><arg type="d" direction="in"/></method>
+  <method name="ReloadBridge"/>
 </interface></node>`;
 
 export default class Probe extends Extension {
@@ -101,21 +103,50 @@ export default class Probe extends Extension {
         return this._indicator()?.rows ?? [];
     }
 
+    _adj(scroll) {
+        return scroll ? scroll.vadjustment ?? scroll.vscroll?.adjustment ?? null : null;
+    }
+
     GetIndicator() {
         const ind = this._indicator();
-        const adj = ind?._vadjustment?.();
+        const recent = this._adj(ind?.recentScroll);
+        const pinned = this._adj(ind?.pinnedScroll);
+        const pinnedRows = new Set(ind?._pinned?._getMenuItems() ?? []);
         return JSON.stringify({
             visible: !!ind && ind.visible && ind.get_parent() !== null,
             open: !!ind?.menu.isOpen,
-            tab: ind?.tab ?? null,
-            // The list is taller than its box: it scrolls.
-            scrolls: !!adj && adj.upper > adj.page_size + 1,
+            search: ind?.searchEntry?.get_text() ?? null,
+            search_focused: !!ind?.searchEntry && global.stage.get_key_focus() === ind.searchEntry.clutter_text,
+            pinned_section: !!ind?.pinnedScroll?.visible,
+            pinned_scrolled: pinned ? pinned.value : null,
+            // The recent list is taller than its box: it scrolls.
+            recent_scrolls: !!recent && recent.upper > recent.page_size + 1,
+            recent_scrolled: recent ? recent.value : null,
+            scrollbar: !!ind?.recentScroll && !ind.recentScroll.overlay_scrollbars,
             items: this._menuItems().map(i => ({label: i.label.text,
                 has_icon: !!i._icon?.gicon,
                 icon: i._icon?.gicon?.to_string() ?? null,
                 pinned: i.memoraPinned,
+                section: pinnedRows.has(i) ? 'pinned' : 'recent',
                 pin_button: !!i.memoraPin?.visible})),
         });
+    }
+
+    // Types into the panel's search field.
+    SetIndicatorSearch(text) {
+        this._indicator()?.searchEntry?.set_text(text);
+    }
+
+    // Scrolls the recent list to a fraction (0 top, 1 bottom) of its length.
+    ScrollIndicator(fraction) {
+        const adj = this._adj(this._indicator()?.recentScroll);
+        if (adj)
+            adj.value = fraction * Math.max(0, adj.upper - adj.page_size);
+    }
+
+    // What the app's Reload does, without being the app.
+    ReloadBridge() {
+        Main.extensionManager.lookup('memora-bridge@memora.github.io')?.stateObj?.reload();
     }
 
     // Stands in for a click on a row's pin button.
@@ -127,9 +158,7 @@ export default class Probe extends Extension {
         return true;
     }
 
-    SetIndicatorTab(tab) {
-        this._indicator()?.setTab(tab);
-    }
+
 
     OpenIndicator(open) {
         const ind = this._indicator();

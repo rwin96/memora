@@ -43,8 +43,10 @@ check "installer succeeds" [ $RC = 0 ]
 check "Memora $VERSION is installed" [ "$(version)" = "$VERSION" ]
 [[ -n $OLD ]] && check "…as an update from $OLD" grep -q "Updating Memora $OLD → $VERSION" <<<"$OUT"
 check "checksum verified" grep -q "Checksum verified" <<<"$OUT"
+[[ $KIND = deb ]] && check "apt can read the package (no 'unsandboxed as root' note)" bash -c "! grep -q unsandboxed <<<\"\$0\"" "$OUT"
 check "binary in /usr/bin" [ -x /usr/bin/memora ]
 check "bridge extension with its top-bar icon" [ -f /usr/share/gnome-shell/extensions/memora-bridge@memora.github.io/icons/memora-symbolic.svg ]
+check "…its code and style, loadable without logging out" bash -c "cd /usr/share/gnome-shell/extensions/memora-bridge@memora.github.io && [ -f extension.js ] && [ -f core.js ] && [ -f core.css ] && grep -q 'export class Bridge' core.js"
 check "extension supports GNOME 46 to 51" grep -q '"46", "47", "48", "49", "50", "51"' /usr/share/gnome-shell/extensions/memora-bridge@memora.github.io/metadata.json
 H=/home/tester
 check "starts at login (silently)" grep -qx "Exec=/usr/bin/memora --background" "$H/.config/autostart/io.github.memora.Memora.desktop"

@@ -1,0 +1,21 @@
+/* The top-bar panel (MemoraIndicator in core.js). Loaded by core.js, so an
+   update applies without logging out. */
+.memora-menu { width: 24em; }
+.memora-search { margin: 2px 0 4px 0; }
+.memora-search-icon { icon-size: 16px; padding: 0 4px; }
+.memora-section-title {
+  font-weight: bold;
+  font-size: 0.85em;
+  color: rgba(127, 127, 127, 1);
+}
+.memora-pinned-scroll { max-height: 11em; }
+.memora-recent-scroll { max-height: 22em; }
+.memora-row { max-width: 28em; }
+.memora-pin {
+  padding: 4px;
+  border-radius: 999px;
+}
+.memora-pin:hover, .memora-pin:focus { background-color: rgba(127, 127, 127, 0.25); }
+.memora-pin.unpinned { color: rgba(127, 127, 127, 0.75); }
+.memora-pin.pinned { color: #3584e4; }
+.memora-empty { font-style: italic; }

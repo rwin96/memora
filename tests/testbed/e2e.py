@@ -7,6 +7,7 @@ focus handling, copy (Ctrl+C) and paste (Ctrl+V) go through the same paths
 as for a user.
 """
 import json
+import re
 import sqlite3
 import os
 import shutil
@@ -341,8 +342,7 @@ def run():
     labels = [x["label"] for x in ind["items"]]
     check("top-bar icon shows the recent copies, newest first", labels[0].startswith("Image ") and labels[1] == hello,
           f"{labels}")
-    check("…on the All tab, each row with a pin button",
-          ind["tab"] == "all" and all(x["pin_button"] for x in ind["items"]))
+    check("…each row with a pin button", all(x["pin_button"] for x in ind["items"]))
     check("Persian text listed intact", persian in labels)
     check("image item shows its thumbnail", "thumbnails" in (ind["items"][0]["icon"] or ""),
           ind["items"][0]["icon"] or "no icon")
@@ -779,41 +779,119 @@ def run():
     def row(label):
         return next((x for x in indicator()["items"] if x["label"] == label), None)
 
+    def labels(section=None):
+        return [x["label"] for x in indicator()["items"] if section in (None, x["section"])]
+
     for i in range(1, 16):
         copy_text(kb, f"panel item {i}")
-        wait(lambda i=i: indicator()["items"][0]["label"] == f"panel item {i}", 5, "panel follows copies")
-    ind = indicator()
-    check("the panel lists more than 10 copies", len(ind["items"]) > 15, f"{len(ind['items'])} rows")
+        wait(lambda i=i: f"panel item {i}" in labels("recent")[:1], 5, "panel follows copies")
+    check("the panel lists more than 10 copies", len(labels("recent")) > 15, f"{len(labels('recent'))} rows")
     tp("OpenIndicator", GLib.Variant("(b)", (True,)))
     wait(lambda: indicator()["open"], 5, "panel open")
     time.sleep(0.6)
-    check("…in a list that scrolls", indicator()["scrolls"])
-    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel.png"),)))
+    ind = indicator()
+    check("…in a list that scrolls, with a visible scrollbar", ind["recent_scrolls"] and ind["scrollbar"])
+    check("the search field has the keyboard focus when the panel opens", ind["search_focused"])
 
     target = "panel item 3"
     ok = tp("PinIndicatorItem", GLib.Variant("(s)", (target,)), "(b)")[0]
     wait(lambda: any(e["text"] == target and e["pinned"] for e in memora()["entries"]), 5, "pinned from the panel")
-    check("a row's pin button pins the item", ok)
-    wait(lambda: row(target)["pinned"], 5, "row shows the pin")
-    check("…the row shows it pinned, and the panel stays open", indicator()["open"])
-    tp("SetIndicatorTab", GLib.Variant("(s)", ("pinned",)))
+    wait(lambda: (row(target) or {}).get("section") == "pinned", 5, "row moves to the pinned section")
+    check("a row's pin button pins it: it moves to the Pinned section; the panel stays open",
+          ok and indicator()["open"] and indicator()["pinned_section"])
+    check("…pinned items are listed once, above the recent ones",
+          labels().count(target) == 1 and labels()[0] in labels("pinned"), f"{labels()[:4]}")
+    tp("ScrollIndicator", GLib.Variant("(d)", (1.0,)))
     time.sleep(0.4)
     ind = indicator()
-    pinned_rows = [x["label"] for x in ind["items"]]
-    check("the Pinned tab lists only pinned items", ind["tab"] == "pinned" and target in pinned_rows
-          and all(x["pinned"] for x in ind["items"]) and "panel item 4" not in pinned_rows, f"{pinned_rows}")
-    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel-pinned.png"),)))
+    check("scrolling the recent list to the end leaves the pinned items in view",
+          ind["recent_scrolled"] > 0 and ind["pinned_section"] and ind["pinned_scrolled"] == 0
+          and target in labels("pinned"), f"recent at {ind['recent_scrolled']}")
+    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel.png"),)))
+
+    tp("SetIndicatorSearch", GLib.Variant("(s)", ("item 1",)))
+    wait(lambda: labels() and all("item 1" in x for x in labels()), 5, "search results")
+    found = labels()
+    check("searching lists only matching items", "panel item 1" in found and "panel item 15" in found
+          and target not in found, f"{found}")
+    tp("Screenshot", GLib.Variant("(s)", (os.path.join(T, "panel-search.png"),)))
+    tp("SetIndicatorSearch", GLib.Variant("(s)", ("item 3",)))
+    wait(lambda: labels("pinned") == [target], 5, "pinned match")
+    check("…pinned matches stay in the Pinned section", indicator()["pinned_section"])
+    tp("SetIndicatorSearch", GLib.Variant("(s)", ("no such thing zq",)))
+    wait(lambda: labels() == [], 5, "no matches")
+    check("…and nothing when nothing matches", not indicator()["pinned_section"])
+    tp("SetIndicatorSearch", GLib.Variant("(s)", ("",)))
+    wait(lambda: len(labels("recent")) > 15, 5, "full list back")
+    check("clearing the search shows everything again", target in labels("pinned"))
+    tp("SetIndicatorSearch", GLib.Variant("(s)", ("item 7",)))
+    wait(lambda: labels() == ["panel item 7"], 5, "search before closing")
+    tp("OpenIndicator", GLib.Variant("(b)", (False,)))
+    wait(lambda: indicator()["search"] == "" and len(labels("recent")) > 15, 5, "search cleared on close")
+    check("closing the panel clears the search", True)
+    tp("OpenIndicator", GLib.Variant("(b)", (True,)))
+    wait(lambda: indicator()["open"], 5, "panel open again")
+
     tp("PinIndicatorItem", GLib.Variant("(s)", (target,)), "(b)")
-    wait(lambda: row(target) is None, 5, "unpinned item leaves the Pinned tab")
-    check("unpinning there removes it from the tab (and unpins it)",
+    wait(lambda: (row(target) or {}).get("section") == "recent", 5, "unpinned row back in recent")
+    check("unpinning moves it back to the recent list (and unpins it)",
           not any(e["text"] == target and e["pinned"] for e in memora()["entries"]) and indicator()["open"])
-    tp("SetIndicatorTab", GLib.Variant("(s)", ("all",)))
-    time.sleep(0.3)
-    check("back on All, it is listed, unpinned", row(target) is not None and not row(target)["pinned"])
     ok = tp("ActivateIndicatorItem", GLib.Variant("(s)", ("panel item 7",)), "(b)")[0]
     wait(lambda: probe_clipboard_text() == "panel item 7", 5, "copy from the panel")
     wait(lambda: not indicator()["open"], 5, "panel closes")
     check("choosing a row copies it and closes the panel", ok)
+
+    print("\n== updating without logging out ==")
+    app_version = re.search(r'^version = "(.+)"', open(os.path.join(ROOT, "Cargo.toml")).read(), re.M)[1]
+    installed = os.path.join(os.environ["XDG_DATA_HOME"], "gnome-shell", "extensions", BRIDGE_UUID)
+
+    def caps():
+        return bridge("GetCapabilities", reply="(a{sv})")[0]
+
+    def set_disk_version(v):
+        path = os.path.join(installed, "metadata.json")
+        meta = json.load(open(path))
+        meta["version-name"] = v
+        json.dump(meta, open(path, "w"))
+
+    c = caps()
+    check("the bridge reports its code version and that it can reload",
+          c["bridge_version"] == 5 and c["code_version"] == app_version and c["reload"], f"{c['code_version']}")
+    stop_memora()
+    # The Shell runs old bridge code (as after a package update, before this
+    # feature it needed a logout)…
+    set_disk_version("0.0.1")
+    tp("ReloadBridge")
+    wait(lambda: caps()["code_version"] == "0.0.1", 5, "old bridge code running")
+    # …and the update put new code on disk.
+    set_disk_version(app_version)
+    start_memora()
+    wait(lambda: caps()["code_version"] == app_version, 10, "bridge reloaded by the app")
+    check("Memora loads the updated extension code, without logging out", True)
+    wait(lambda: indicator()["visible"] and len(labels()) > 15, 10, "panel back after reload")
+    check("…the top-bar panel works after the reload", True)
+    open_popup(kb)
+    check("…and so does the shortcut", focus_title() == "Memora")
+    kb.combo("esc")
+    wait(lambda: focus_title() == "Source", 5, "close")
+    log = open(os.path.join(T, "memora.log")).read()
+    check("…asked once, not in a loop", log.count("reloading it") == 1, f"{log.count('reloading it')}")
+
+    core = os.path.join(installed, "core.js")
+    good = open(core).read()
+    open(core, "w").write(good + "\n this is not javascript (\n")
+    tp("ReloadBridge")
+    time.sleep(1.5)
+    try:
+        alive = caps()["code_version"] == app_version
+    except GLib.Error:
+        alive = False
+    check("a broken update keeps the previous code running", alive)
+    open(core, "w").write(good)
+    tp("ReloadBridge")
+    wait(lambda: indicator()["visible"], 10, "bridge back")
+    wait(lambda: memora()["bridge_available"], 10, "app subscribed again")
+    check("…and the fixed update loads again", caps()["code_version"] == app_version)
 
     print("\n== Storage failure ==")
     # Make every insert fail (as a full disk would) from outside the app.

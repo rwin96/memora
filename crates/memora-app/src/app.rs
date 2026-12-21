@@ -75,6 +75,10 @@ pub struct Memora {
     delete_toast: RefCell<Option<adw::Toast>>,
     /// Whether "history is full" was already reported since the last success.
     full_reported: Cell<bool>,
+    /// What is typed in the top-bar panel's search field.
+    indicator_query: RefCell<String>,
+    /// Counts panel updates, so an older search result never replaces a newer.
+    indicator_seq: Rc<Cell<u64>>,
     /// Saving captured copies is failing (e.g. disk full); cleared by the
     /// next successful save. Reported once, then shown as a banner.
     save_failing: Cell<bool>,
@@ -101,6 +105,8 @@ impl Memora {
             pending_delete: RefCell::default(),
             delete_toast: RefCell::default(),
             full_reported: Cell::new(false),
+            indicator_query: RefCell::default(),
+            indicator_seq: Rc::new(Cell::new(0)),
             save_failing: Cell::new(false),
             state_path: std::env::var_os("MEMORA_TEST_STATE").map(PathBuf::from),
             started: Cell::new(false),
@@ -317,6 +323,19 @@ impl Memora {
             }
         });
         self.app.add_action(&copy_item);
+
+        // From the GNOME top-bar panel's search field.
+        let weak = Rc::downgrade(self);
+        let search = gio::SimpleAction::new("indicator-search", Some(glib::VariantTy::STRING));
+        search.connect_activate(move |_, param| {
+            if let Some(text) = param.and_then(|v| v.get::<String>()) {
+                with(&weak, |m| {
+                    *m.indicator_query.borrow_mut() = text;
+                    m.push_indicator();
+                });
+            }
+        });
+        self.app.add_action(&search);
 
         // From the GNOME top-bar menu: pin or unpin an item.
         let weak = Rc::downgrade(self);
@@ -635,9 +654,13 @@ impl Memora {
             return bridge.set_indicator(false, &[]);
         }
         let db = self.db().clone();
+        let text = self.indicator_query.borrow().clone();
+        let seq = self.indicator_seq.get() + 1;
+        self.indicator_seq.set(seq);
+        let latest = self.indicator_seq.clone();
         glib::spawn_future_local(async move {
             let query = |filter, limit| Query {
-                text: String::new(),
+                text: text.clone(),
                 filter,
                 limit,
             };
@@ -681,7 +704,9 @@ impl Memora {
                     pinned: c.pinned,
                 })
                 .collect();
-            bridge.set_indicator(true, &items);
+            if latest.get() == seq {
+                bridge.set_indicator(true, &items);
+            }
         });
     }
 
