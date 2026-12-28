@@ -3,8 +3,11 @@
    light/dark changes. Only GTK 4.14 CSS here (no var(), no color-mix()):
    Ubuntu 24.04 ships GTK 4.14. */
 
+/* Latin fonts come before Vazirmatn, which is there for Persian: drawing
+   Latin with Vazirmatn (Fedora has no Ubuntu Sans) cuts off the top pixel
+   row of letters like T, 5 and 7 at 14px. */
 .memora {
-  font-family: "Ubuntu Sans", "Vazirmatn", sans-serif;
+  font-family: "Ubuntu Sans", "Noto Sans", "Cantarell", "Vazirmatn", sans-serif;
 }
 
 window.memora-popup,
