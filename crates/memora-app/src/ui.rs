@@ -230,6 +230,28 @@ mod tests {
 
 // ---- Memora look ------------------------------------------------------------
 
+/// Memora's own icons, written once to the runtime folder so the icon
+/// theme finds them by name and recolours them like any symbolic icon.
+pub fn install_icons() {
+    const ICONS: [(&str, &str); 1] = [(
+        "memora-settings-symbolic.svg",
+        include_str!("icons/memora-settings-symbolic.svg"),
+    )];
+    let root = glib::user_runtime_dir().join("memora").join("icons");
+    let dir = root.join("hicolor").join("scalable").join("actions");
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| {
+        ICONS
+            .iter()
+            .try_for_each(|(name, svg)| std::fs::write(dir.join(name), svg))
+    }) {
+        eprintln!("[memora] could not write icons: {e}");
+        return;
+    }
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::IconTheme::for_display(&display).add_search_path(&root);
+    }
+}
+
 /// Marks `window` as a Memora surface and keeps its `m-dark` class in step
 /// with the app's light/dark style.
 pub fn style_window(window: &impl IsA<gtk::Widget>, class: &str) {

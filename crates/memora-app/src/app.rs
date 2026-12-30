@@ -142,6 +142,7 @@ impl Memora {
         let _ = self.db.set(db);
         apply_theme(settings.theme);
         crate::theme::init(&settings.palette);
+        ui::install_icons();
         // Window and dialog icon: the Memora mark (installed into the hicolor
         // theme by the .deb package or scripts/install-dev-app.sh).
         gtk::Window::set_default_icon_name(APP_ID);

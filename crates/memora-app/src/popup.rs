@@ -39,7 +39,6 @@ pub struct Popup {
     empty_icon: gtk::Image,
     empty_title: gtk::Label,
     empty_body: gtk::Box,
-    count: gtk::Label,
     actions: gtk::Button,
     stage: Rc<Stage>,
     listpane: gtk::ScrolledWindow,
@@ -135,7 +134,7 @@ impl Popup {
         content.add_named(&split, Some("split"));
         content.add_named(&empty, Some("empty"));
 
-        // ---- footer: brand menu, count | key hints, actions
+        // ---- footer: brand menu, settings | key hints
         let menu = gio::Menu::new();
         menu.append(Some("Open _History"), Some("app.show-library"));
         menu.append(Some("_Pause Capture"), Some("app.capture-paused"));
@@ -155,13 +154,11 @@ impl Popup {
             .direction(gtk::ArrowType::Up)
             .build();
         brand.add_css_class("m-brand");
-        let count = gtk::Label::new(None);
-        count.add_css_class("m-count");
         let spacer = gtk::Box::builder().hexpand(true).build();
         let actions = gtk::Button::builder()
-            .child(&ui::key_hint(&["Ctrl", "K"], "Actions"))
+            .child(&ui::key_hint(&["Ctrl", "H"], "Full history"))
             .focusable(false)
-            .tooltip_text("All actions for this item")
+            .tooltip_text("Open your whole history in a full window")
             .build();
         actions.add_css_class("m-actions");
         let divider = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -169,8 +166,17 @@ impl Popup {
         divider.set_valign(gtk::Align::Center);
         let footer = gtk::Box::builder().spacing(12).build();
         footer.add_css_class("m-footer");
+        let settings = gtk::Button::builder()
+            .icon_name("memora-settings-symbolic")
+            .action_name("app.preferences")
+            .tooltip_text("Preferences (Ctrl+,)")
+            .focusable(false)
+            .valign(gtk::Align::Center)
+            .build();
+        settings.add_css_class("m-settings");
+        settings.update_property(&[gtk::accessible::Property::Label("Preferences")]);
         footer.append(&brand);
-        footer.append(&count);
+        footer.append(&settings);
         footer.append(&spacer);
         let hints_view = gtk::Box::builder().spacing(12).build();
         hints_view.append(&ui::key_hint(&["↵"], "Copy"));
@@ -223,7 +229,6 @@ impl Popup {
             empty_icon,
             empty_title,
             empty_body,
-            count,
             actions,
             stage,
             listpane: scroller,
@@ -286,7 +291,7 @@ impl Popup {
         let weak = Rc::downgrade(self);
         self.actions.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
-                p.open_actions();
+                (p.on_command)(Command::ShowLibrary);
             }
         });
 
@@ -436,12 +441,6 @@ impl Popup {
             }
         }
         let n = self.items.borrow().len();
-        self.count.set_text(&match (browsing, n) {
-            (true, 1) => "1 item".to_string(),
-            (true, n) => format!("{n} items"),
-            (false, 1) => "1 match".to_string(),
-            (false, n) => format!("{n} matches"),
-        });
         if n == 0 {
             self.show_empty_state();
         } else {
@@ -660,9 +659,11 @@ impl Popup {
         }
     }
 
+    /// Ctrl+K: the item menu, beside the selected row.
     fn open_actions(&self) {
-        if let Some(item) = self.selected() {
-            ui::popup_item_menu(&self.actions, &item, None);
+        if let (Some(item), Some(row)) = (self.selected(), self.listbox.selected_row()) {
+            let at = ui::bounds_in(&row, &self.listbox);
+            ui::popup_item_menu(&self.listbox, &item, at);
         }
     }
 

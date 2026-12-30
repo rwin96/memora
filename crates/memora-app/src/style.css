@@ -192,7 +192,17 @@ row:selected .m-time { color: @m_muted; }
 .m-brand > button:hover,
 .m-brand > button:checked { background-color: @m_hover; color: @m_ink; }
 
-.m-count { font-size: 12px; color: @m_faint; margin-left: 6px; }
+button.m-settings {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  color: @m_muted;
+}
+button.m-settings:hover { background-color: @m_hover; color: @m_ink; }
+
 
 .m-hint { font-size: 12px; color: @m_muted; }
 .m-key {

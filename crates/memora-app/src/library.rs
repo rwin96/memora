@@ -144,6 +144,13 @@ impl Library {
         let title = adw::WindowTitle::new("History", "");
         let side_header = adw::HeaderBar::builder().title_widget(&title).build();
         side_header.pack_end(&menu_button);
+        let settings = gtk::Button::builder()
+            .icon_name("memora-settings-symbolic")
+            .action_name("app.preferences")
+            .tooltip_text("Preferences (Ctrl+,)")
+            .build();
+        settings.update_property(&[gtk::accessible::Property::Label("Preferences")]);
+        side_header.pack_end(&settings);
         let side = adw::ToolbarView::new();
         side.add_top_bar(&side_header);
         side.add_top_bar(&controls);
